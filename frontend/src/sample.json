@@ -1,0 +1,138 @@
+{
+  "requirements": [
+    {
+      "id": "r1",
+      "name": "Bakery website",
+      "status": "confirmed",
+      "evidence": "website for my bakery",
+      "note": "Client requested a website dedicated to their bakery."
+    },
+    {
+      "id": "r2",
+      "name": "Modern visual design",
+      "status": "unclear",
+      "evidence": "modern",
+      "note": "Design style is subjective and requires specific brand guidelines or references."
+    },
+    {
+      "id": "r3",
+      "name": "Online ordering system",
+      "status": "confirmed",
+      "evidence": "online ordering",
+      "note": "Ordering capability is required; item catalog, fulfillment, and checkout flows need definition."
+    },
+    {
+      "id": "r4",
+      "name": "Booking system",
+      "status": "unclear",
+      "evidence": "booking",
+      "note": "Type of booking (e.g., table reservation, catering consultation, baking class) is not specified."
+    },
+    {
+      "id": "r5",
+      "name": "Delivery timeline",
+      "status": "unclear",
+      "evidence": "ASAP",
+      "note": "Urgent deadline implied, but no concrete target launch date is provided."
+    },
+    {
+      "id": "r6",
+      "name": "Payment processing",
+      "status": "missing",
+      "evidence": null,
+      "note": "Online ordering requires a payment gateway or payment method choice."
+    }
+  ],
+  "ambiguities": [
+    "The meaning of 'modern' in terms of visual design, technology, or user experience.",
+    "The type of 'booking' needed (e.g., table reservations, custom cake consultations, or event catering).",
+    "The timeframe indicated by 'ASAP'."
+  ],
+  "missing_information": [
+    "Payment gateway and point-of-sale (POS) integration requirements.",
+    "Order fulfillment options (in-store pickup, local delivery radius, third-party dispatch).",
+    "Menu size, product catalog structure, and inventory tracking needs.",
+    "Branding assets, copy, photography, and domain/hosting setup."
+  ],
+  "suggestions": [
+    "Integrate with existing bakery POS systems such as Square or Toast if available to simplify inventory and order handling.",
+    "Implement a simplified phase 1 launch prioritizing online ordering for pickup to meet the urgent timeline.",
+    "Provide a simple reservation or contact form for bookings initially, upgrading to automated calendaring if needed."
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "text": "What type of booking functionality do you need (for example, table reservations, custom cake consultations, or event catering)?",
+      "reason": "The term 'booking' is ambiguous and dictates the entire reservation architecture and workflow.",
+      "requirement_id": "r4",
+      "factors": {
+        "functional": 5,
+        "cost": 4,
+        "dependency": 5,
+        "rework": 5
+      },
+      "priority_score": 4.75
+    },
+    {
+      "id": "q2",
+      "text": "How should online orders be fulfilled (in-store pickup, local delivery, or shipping), and do you require payment processing online?",
+      "reason": "Determines checkout logic, delivery zone calculations, and payment gateway integrations.",
+      "requirement_id": "r3",
+      "factors": {
+        "functional": 5,
+        "cost": 5,
+        "dependency": 4,
+        "rework": 4
+      },
+      "priority_score": 4.55
+    },
+    {
+      "id": "q3",
+      "text": "Do you currently use a point-of-sale (POS) system like Square, Toast, or Clover that this website should integrate with?",
+      "reason": "Integrating with an existing POS substantially alters architecture, third-party API requirements, and licensing costs.",
+      "requirement_id": "r3",
+      "factors": {
+        "functional": 4,
+        "cost": 4,
+        "dependency": 4,
+        "rework": 4
+      },
+      "priority_score": 4
+    },
+    {
+      "id": "q4",
+      "text": "What is your specific target launch date for 'ASAP'?",
+      "reason": "Clarifying the exact deadline determines whether an off-the-shelf platform or custom solution is viable.",
+      "requirement_id": "r5",
+      "factors": {
+        "functional": 3,
+        "cost": 4,
+        "dependency": 5,
+        "rework": 3
+      },
+      "priority_score": 3.75
+    },
+    {
+      "id": "q5",
+      "text": "Do you have existing branding, photography, and menu lists ready, or do you have reference websites demonstrating the 'modern' style you prefer?",
+      "reason": "Design and asset availability heavily affect project kickoff, scope, and visual expectations.",
+      "requirement_id": "r2",
+      "factors": {
+        "functional": 3,
+        "cost": 3,
+        "dependency": 3,
+        "rework": 4
+      },
+      "priority_score": 3.2
+    }
+  ],
+  "brief": {
+    "title": "Bakery Website with Online Ordering and Booking",
+    "summary": "The client requested a modern website for a bakery featuring online ordering and booking workflows under an urgent timeline. Key functional details—such as the nature of the booking system, fulfillment and payment methods, and specific deadline dates—remain to be confirmed.",
+    "deliverables": [
+      "Bakery website (details to be confirmed)",
+      "Online ordering system (details to be confirmed)",
+      "Booking system (details to be confirmed)"
+    ]
+  }
+}
