@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Turn a client's project request into a structured requirements brief with evidence, clarification questions, and iterative refinement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
