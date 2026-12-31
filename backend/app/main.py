@@ -5,10 +5,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.schemas import (Analysis, AnalyzeRequest, Change, RefineRequest,
-                         RefineResponse)
-from app.services.analyzer import build_analysis
-from app.services.gemini import GeminiError, NotConfigured, generate_draft
+from app.schemas import Analysis, AnalyzeRequest, RefineRequest, RefineResponse
+from app.services.analyzer import build_analysis, build_changes
+from app.services.gemini import (GeminiError, NotConfigured, generate_changes,
+                                 generate_draft)
 
 load_dotenv()
 log = logging.getLogger("uvicorn.error")
@@ -28,23 +28,24 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/brief/analyze", response_model=Analysis)
-def analyze(payload: AnalyzeRequest) -> Analysis:
+def call_ai(function, *args):
     try:
-        draft = generate_draft(payload.project_request)
+        return function(*args)
     except NotConfigured:
         raise HTTPException(503, "AI service is not configured.")
     except GeminiError as exc:
         log.error("Gemini failed: %s", exc)
         raise HTTPException(502, "AI analysis failed. Please try again.")
+
+
+@app.post("/api/brief/analyze", response_model=Analysis)
+def analyze(payload: AnalyzeRequest) -> Analysis:
+    draft = call_ai(generate_draft, payload.project_request)
     return build_analysis(draft, payload.project_request)
 
 
 @app.post("/api/brief/refine", response_model=RefineResponse)
 def refine(payload: RefineRequest) -> RefineResponse:
-    # MOCK: replace with real comparison in Phase 5.
-    return RefineResponse(changes=[
-        Change(id="c1", type="modified", requirement_id="r4",
-               before="Design style: modern", after="Minimalist design",
-               evidence="minimalist design"),
-    ])
+    draft = call_ai(generate_changes, payload.previous_brief, payload.new_notes)
+    return RefineResponse(
+        changes=build_changes(draft, payload.previous_brief, payload.new_notes))

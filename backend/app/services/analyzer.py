@@ -1,6 +1,6 @@
 """Checks the model's draft in Python: evidence, ids and priority scores."""
-from app.schemas import Analysis, Question, Requirement
-from app.services.gemini import Draft
+from app.schemas import Analysis, Change, Question, Requirement
+from app.services.gemini import Draft, DraftChanges
 from app.services.prioritizer import priority_score
 
 
@@ -47,3 +47,28 @@ def build_analysis(draft: Draft, project_request: str) -> Analysis:
         questions=questions,
         brief=draft.brief,
     )
+
+
+def build_changes(draft: DraftChanges, previous: Analysis, new_notes: str) -> list[Change]:
+    notes = _normalise(new_notes)
+    known = {r.id: r for r in previous.requirements}
+    changes: list[Change] = []
+
+    for item in draft.changes:
+        # A change the notes do not support is never shown to the user.
+        if not item.evidence.strip() or _normalise(item.evidence) not in notes:
+            continue
+
+        kind = item.type
+        old = None if kind == "new" else known.get(item.requirement_id)
+        if old is None and kind in ("modified", "conflicting"):
+            kind = "pending"  # cannot tell what it changes, so a person decides
+
+        before = None
+        if old:
+            before = f"{old.name}: {old.evidence}" if old.evidence else old.name
+
+        changes.append(Change(id=f"c{len(changes) + 1}", type=kind,
+                              requirement_id=old.id if old else None,
+                              before=before, after=item.after, evidence=item.evidence))
+    return changes
