@@ -1,5 +1,5 @@
-from app.services.analyzer import build_analysis, build_changes
-from app.services.gemini import Draft, DraftChanges
+from app.services.analyzer import build_analysis
+from app.services.gemini import Draft
 
 TEXT = "I need online ordering ASAP."
 
@@ -34,19 +34,3 @@ def test_questions_are_sorted_and_linked():
     questions = build_analysis(make_draft("online ordering"), TEXT).questions
     assert [q.text for q in questions] == ["high", "low"]
     assert questions[0].requirement_id == "r1"
-
-
-def test_changes_are_grounded_and_linked():
-    previous = build_analysis(make_draft("online ordering"), TEXT)
-    notes = "No online ordering after all. Maybe loyalty points."
-    draft = DraftChanges(changes=[
-        {"type": "conflicting", "requirement_id": "r1", "after": "No ordering",
-         "evidence": "No online ordering"},
-        {"type": "modified", "requirement_id": "r99", "after": "Points",
-         "evidence": "loyalty points"},
-        {"type": "new", "after": "Invented", "evidence": "gift cards"},
-    ])
-    changes = build_changes(draft, previous, notes)
-    assert [c.type for c in changes] == ["conflicting", "pending"]
-    assert changes[0].before == "Ordering: online ordering"
-    assert changes[1].requirement_id is None

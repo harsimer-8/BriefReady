@@ -5,10 +5,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.schemas import Analysis, AnalyzeRequest, RefineRequest, RefineResponse
-from app.services.analyzer import build_analysis, build_changes
+from app.schemas import (Analysis, AnalyzeRequest, InsightsRequest, InsightsResponse,
+                         RefineRequest, RefineResponse)
+from app.services.analyzer import build_analysis, build_refinement
+from app.services.insights import build_insights
 from app.services.gemini import (GeminiError, NotConfigured, generate_changes,
-                                 generate_draft)
+                                 generate_draft, generate_insights)
 
 load_dotenv()
 log = logging.getLogger("uvicorn.error")
@@ -47,5 +49,12 @@ def analyze(payload: AnalyzeRequest) -> Analysis:
 @app.post("/api/brief/refine", response_model=RefineResponse)
 def refine(payload: RefineRequest) -> RefineResponse:
     draft = call_ai(generate_changes, payload.previous_brief, payload.new_notes)
-    return RefineResponse(
-        changes=build_changes(draft, payload.previous_brief, payload.new_notes))
+    return build_refinement(draft, payload.previous_brief, payload.new_notes)
+
+
+@app.post("/api/brief/insights", response_model=InsightsResponse)
+def insights(payload: InsightsRequest) -> InsightsResponse:
+    # Separate from analyze and refine, so a failure here cannot damage the brief.
+    draft = call_ai(generate_insights, payload.analysis, payload.changes,
+                    payload.new_notes)
+    return build_insights(draft, payload)

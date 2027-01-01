@@ -1,11 +1,29 @@
 """Checks the model's draft in Python: evidence, ids and priority scores."""
-from app.schemas import Analysis, Change, Question, Requirement
-from app.services.gemini import Draft, DraftChanges
+import re
+
+from app.schemas import (Analysis, Brief, Change, Question, RefineResponse,
+                         Requirement)
+from app.services.gemini import Draft, DraftChanges, DraftQuestion
 from app.services.prioritizer import priority_score
 
 
 def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
+
+
+def _score_questions(drafts: list[DraftQuestion],
+                     id_map: dict[str, str]) -> list[Question]:
+    """Priority is always calculated here, never taken from the model."""
+    scored = sorted(
+        ((priority_score(**q.factors.model_dump()), q) for q in drafts),
+        key=lambda pair: pair[0], reverse=True,
+    )
+    return [
+        Question(id=f"q{number}", text=q.text, reason=q.reason,
+                 requirement_id=id_map.get(q.requirement_id),
+                 factors=q.factors, priority_score=score)
+        for number, (score, q) in enumerate(scored, start=1)
+    ]
 
 
 def build_analysis(draft: Draft, project_request: str) -> Analysis:
@@ -28,16 +46,7 @@ def build_analysis(draft: Draft, project_request: str) -> Analysis:
         requirements.append(Requirement(id=new_id, name=item.name, status=status,
                                         evidence=evidence, note=note))
 
-    scored = sorted(
-        ((priority_score(**q.factors.model_dump()), q) for q in draft.questions),
-        key=lambda pair: pair[0], reverse=True,
-    )
-    questions = [
-        Question(id=f"q{number}", text=q.text, reason=q.reason,
-                 requirement_id=id_map.get(q.requirement_id),
-                 factors=q.factors, priority_score=score)
-        for number, (score, q) in enumerate(scored, start=1)
-    ]
+    questions = _score_questions(draft.questions, id_map)
 
     return Analysis(
         requirements=requirements,
@@ -49,26 +58,103 @@ def build_analysis(draft: Draft, project_request: str) -> Analysis:
     )
 
 
-def build_changes(draft: DraftChanges, previous: Analysis, new_notes: str) -> list[Change]:
+def _add_note(requirement: Requirement, text: str) -> None:
+    requirement.note = f"{requirement.note} {text}" if requirement.note else text
+
+
+NEGATION = re.compile(r"\b(no|not|never|without|remove|drop|cancel)\b|n't\b", re.IGNORECASE)
+
+
+def _change_type(item, known: dict[str, Requirement]) -> str:
+    """Only a confirmed requirement can be contradicted. Removals always need a person."""
+    if item.removes:
+        return "conflicting"
+    target = known.get(item.requirement_id)
+    if (item.type == "conflicting" and target and target.status != "confirmed"
+            and not NEGATION.search(item.evidence)):
+        return "modified"
+    return item.type
+
+
+def build_refinement(draft: DraftChanges, previous: Analysis,
+                     new_notes: str) -> RefineResponse:
+    """Applies grounded changes in Python. The model never rewrites requirements."""
     notes = _normalise(new_notes)
-    known = {r.id: r for r in previous.requirements}
+    # A change the notes do not support is never shown or applied.
+    grounded = [c for c in draft.changes
+                if c.evidence.strip() and _normalise(c.evidence) in notes]
+    discarded = len(draft.changes) - len(grounded)
+
+    requirements = [r.model_copy() for r in previous.requirements]
+    known = {r.id: r for r in requirements}
+    id_map = {rid: rid for rid in known}
+    # A requirement with any contradiction is left as it was until a person decides.
+    disputed = {c.requirement_id for c in grounded
+                if c.requirement_id in known and _change_type(c, known) == "conflicting"}
+    original = {r.id: r.model_copy() for r in previous.requirements}
+    deliverables = list(previous.brief.deliverables)
+    conflicts: list[str] = []
     changes: list[Change] = []
+    number = 0
 
-    for item in draft.changes:
-        # A change the notes do not support is never shown to the user.
-        if not item.evidence.strip() or _normalise(item.evidence) not in notes:
-            continue
-
-        kind = item.type
+    for item in grounded:
+        kind = _change_type(item, original)
         old = None if kind == "new" else known.get(item.requirement_id)
         if old is None and kind in ("modified", "conflicting"):
             kind = "pending"  # cannot tell what it changes, so a person decides
 
         before = None
         if old:
-            before = f"{old.name}: {old.evidence}" if old.evidence else old.name
+            before = f"{old.name} ({old.status})"
+            if old.evidence:
+                before += f': "{old.evidence}"'
 
-        changes.append(Change(id=f"c{len(changes) + 1}", type=kind,
-                              requirement_id=old.id if old else None,
+        if old is None:
+            number += 1
+            while f"r{number}" in known:
+                number += 1
+            old = Requirement(
+                id=f"r{number}", name=item.after, evidence=item.evidence,
+                status="confirmed" if kind == "new" and not item.vague else "unclear")
+            requirements.append(old)
+            known[old.id] = old
+            if item.requirement_id:
+                id_map[item.requirement_id] = old.id
+            if old.status == "confirmed":
+                deliverables.append(item.after)
+        elif kind == "conflicting":
+            text = f'Unresolved conflict: {item.after} (client notes: "{item.evidence}")'
+            _add_note(old, text)
+            conflicts.append(f"{old.name}: {text}")
+        elif kind == "modified" and old.id not in disputed:
+            old.name, old.evidence = item.after, item.evidence
+            old.status = "unclear" if item.vague else "confirmed"
+            old.note = None
+        else:
+            _add_note(old, f'Pending: {item.after} (client notes: "{item.evidence}")')
+
+        changes.append(Change(id=f"c{len(changes) + 1}", type=kind, requirement_id=old.id,
                               before=before, after=item.after, evidence=item.evidence))
-    return changes
+
+    updated = previous.model_copy(deep=True)
+    warnings: list[str] = []
+    if discarded:
+        warnings.append(
+            f"{discarded} suggested change(s) had no matching phrase in the notes and were "
+            "discarded. Summary, questions and gap lists were left as before.")
+    if changes:
+        updated.requirements = requirements
+        updated.brief = Brief(title=previous.brief.title, summary=previous.brief.summary,
+                              deliverables=deliverables)
+        if not discarded:
+            updated.brief.summary = draft.summary
+            updated.ambiguities = list(draft.ambiguities)
+            updated.missing_information = draft.missing_information
+            updated.suggestions = draft.suggestions
+            updated.questions = _score_questions(draft.questions, id_map)
+        else:
+            updated.questions = previous.questions
+        updated.ambiguities = updated.ambiguities + [
+            c for c in conflicts if c not in updated.ambiguities]
+
+    return RefineResponse(changes=changes, updated_analysis=updated, warnings=warnings)
