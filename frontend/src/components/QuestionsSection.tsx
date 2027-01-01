@@ -43,18 +43,18 @@ export function QuestionsSection({
             Displayed in the exact order received. Priority scores represent the team&apos;s weighted heuristic.
           </p>
         </div>
-        <p className="font-mono text-xs tabular-nums text-[#565B52] whitespace-nowrap shrink-0">
+        <p className="font-mono text-xs tabular-nums text-charcoal-muted whitespace-nowrap shrink-0">
           {questions.length} {questions.length === 1 ? 'question' : 'questions'}
         </p>
       </div>
 
       <div className="card overflow-hidden">
         {questions.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-[#565B52]">
+          <p className="px-5 py-6 text-sm text-charcoal-muted">
             No clarification questions were returned for this request.
           </p>
         ) : (
-          <ol className="divide-y divide-[#E8DED2]">
+          <ol className="divide-y divide-beige">
             {questions.map((question, index) => {
               const clampedScore = Math.max(0, Math.min(5, question.priority_score));
               const scorePercent = (clampedScore / 5) * 100;
@@ -74,13 +74,13 @@ export function QuestionsSection({
                           <h3 className="font-display text-xl font-medium leading-snug text-forest sm:text-[1.4rem]">
                             {question.text}
                           </h3>
-                          <p className="text-sm leading-relaxed text-[#565B52] max-w-[68ch]">
-                            <span className="font-medium text-[#242923]">
+                          <p className="text-sm leading-relaxed text-charcoal-muted max-w-[68ch]">
+                            <span className="font-medium text-charcoal">
                               Reason:{' '}
                             </span>
                             {question.reason}
                           </p>
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#565B52]">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-charcoal-muted">
                             <span className="font-mono tabular-nums">
                               {question.id}
                             </span>
@@ -88,7 +88,7 @@ export function QuestionsSection({
                               <>
                                 <span
                                   aria-hidden="true"
-                                  className="text-[#565B52]/40"
+                                  className="text-charcoal-muted/40"
                                 >
                                   ·
                                 </span>
@@ -97,13 +97,13 @@ export function QuestionsSection({
                                   onClick={() =>
                                     onJumpToRequirement(question.requirement_id!)
                                   }
-                                  className="inline-flex items-center gap-1 font-medium text-[#123B30] underline decoration-[#EFA8B2] decoration-2 underline-offset-4 transition-colors hover:text-[#7A323F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] cursor-pointer"
+                                  className="inline-flex items-center gap-1 font-medium text-forest underline decoration-blush decoration-2 underline-offset-4 transition-colors hover:text-blush-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer"
                                 >
                                   <span>
                                     Linked requirement: {question.requirement_id}
                                   </span>
                                   <ArrowUpRight
-                                    className="h-3.5 w-3.5 text-[#B86A77]"
+                                    className="h-3.5 w-3.5 text-rose-muted"
                                     aria-hidden="true"
                                   />
                                 </button>
@@ -114,23 +114,23 @@ export function QuestionsSection({
                       </div>
                     </div>
 
-                    <div className="space-y-2.5 lg:border-l lg:border-[#E8DED2] lg:pl-5">
+                    <div className="space-y-2.5 lg:border-l lg:border-beige lg:pl-5">
                       <div className="space-y-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                             Priority score
                           </span>
-                          <span className="font-mono text-sm font-semibold tabular-nums text-[#123B30]">
+                          <span className="font-mono text-sm font-semibold tabular-nums text-forest">
                             {Number.isInteger(question.priority_score)
                               ? question.priority_score
                               : question.priority_score.toFixed(1)}{' '}
-                            <span className="text-xs font-normal text-[#565B52]">
+                            <span className="text-xs font-normal text-charcoal-muted">
                               / 5
                             </span>
                           </span>
                         </div>
                         <div
-                          className="h-1.5 w-full overflow-hidden rounded-full bg-[#E8DED2]"
+                          className="h-1.5 w-full overflow-hidden rounded-full bg-beige"
                           role="progressbar"
                           aria-valuenow={clampedScore}
                           aria-valuemin={0}
@@ -142,19 +142,19 @@ export function QuestionsSection({
                             style={{ width: `${scorePercent}%` }}
                           />
                         </div>
-                        <p className="text-xs text-[#565B52]">
+                        <p className="text-xs text-charcoal-muted">
                           team&apos;s weighted heuristic
                         </p>
                       </div>
 
-                      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t border-[#F1EAE0]">
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t border-ivory-deep">
                         {FACTOR_LABELS.map(({ key, label }) => (
                           <div
                             key={key}
                             className="flex items-baseline justify-between gap-2 text-xs"
                           >
-                            <dt className="text-[#565B52]">{label}</dt>
-                            <dd className="font-mono font-semibold tabular-nums text-[#123B30]">
+                            <dt className="text-charcoal-muted">{label}</dt>
+                            <dd className="font-mono font-semibold tabular-nums text-forest">
                               {question.factors[key]}
                             </dd>
                           </div>

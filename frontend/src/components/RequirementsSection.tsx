@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { CheckCircle2, CircleSlash, HelpCircle } from 'lucide-react';
 import type { Requirement, RequirementStatus } from '../types';
+import { defaultDecision, type Decision, type Decisions } from '../projects';
 
 export type RequirementFilter = 'all' | RequirementStatus;
 
@@ -9,6 +10,8 @@ interface RequirementsSectionProps {
   activeFilter: RequirementFilter;
   onFilterChange: (filter: RequirementFilter) => void;
   highlightedId: string | null;
+  decisions: Decisions;
+  onDecide: (requirementId: string, decision: Decision) => void;
   heading?: string;
   subHeader?: ReactNode;
 }
@@ -34,12 +37,12 @@ const GROUP_META: Record<
     label: 'Confirmed',
     statusTag: 'Confirmed',
     description: 'Explicitly requested with clear supporting evidence.',
-    containerClass: 'border border-[#6B8E76]/70 bg-[#FFFFFF]',
-    headerClass: 'bg-[#EFF4F0] border-b border-[#D1DFD4]',
-    dividerClass: 'divide-y divide-[#E4ECE6]',
-    labelColor: 'text-[#123B30]',
-    iconColor: 'text-[#3D6A4F]',
-    markerClass: 'border-[#6B8E76]/60 bg-[#EFF4F0] text-[#123B30]',
+    containerClass: 'border border-sage/70 bg-card',
+    headerClass: 'bg-sage-soft border-b border-sage-line',
+    dividerClass: 'divide-y divide-sage-hairline',
+    labelColor: 'text-forest',
+    iconColor: 'text-sage-ink',
+    markerClass: 'border-sage/60 bg-sage-soft text-forest',
     rowMarker: '✓',
     icon: CheckCircle2,
     emptyText: 'No confirmed requirements were identified in this request.',
@@ -48,12 +51,12 @@ const GROUP_META: Record<
     label: 'Unclear',
     statusTag: 'Unclear — Needs detail',
     description: 'Mentioned in the request but needs scope or detail clarification.',
-    containerClass: 'border border-dashed border-[#B88A44] bg-[#FFFFFF]',
-    headerClass: 'bg-[#F9F2E4] border-b border-dashed border-[#D8BE8F]',
-    dividerClass: 'divide-y divide-dashed divide-[#EAE0CB]',
-    labelColor: 'text-[#5C4014]',
-    iconColor: 'text-[#8F6524]',
-    markerClass: 'border-[#B88A44]/70 bg-[#F9F2E4] text-[#5C4014]',
+    containerClass: 'border border-dashed border-amber-warm bg-card',
+    headerClass: 'bg-amber-soft border-b border-dashed border-amber-line',
+    dividerClass: 'divide-y divide-dashed divide-amber-hairline',
+    labelColor: 'text-amber-ink',
+    iconColor: 'text-amber-deep',
+    markerClass: 'border-amber-warm/70 bg-amber-soft text-amber-ink',
     rowMarker: '?',
     icon: HelpCircle,
     emptyText: 'No unclear requirements were flagged.',
@@ -62,12 +65,12 @@ const GROUP_META: Record<
     label: 'Missing',
     statusTag: 'Missing — Action needed',
     description: 'Essential context or decisions absent from the initial request.',
-    containerClass: 'border border-[#B86A77] bg-[#FFFFFF]',
-    headerClass: 'bg-[#FAECEF] pattern-missing-hatch border-b border-[#E5C5CC]',
-    dividerClass: 'divide-y divide-[#F0DDE1]',
-    labelColor: 'text-[#5B232D]',
-    iconColor: 'text-[#8F3F4D]',
-    markerClass: 'border-[#B86A77]/80 bg-[#FAECEF] text-[#5B232D]',
+    containerClass: 'border border-rose-muted bg-card',
+    headerClass: 'bg-rose-soft pattern-missing-hatch border-b border-rose-border',
+    dividerClass: 'divide-y divide-rose-line',
+    labelColor: 'text-rose-ink',
+    iconColor: 'text-rose-deep',
+    markerClass: 'border-rose-muted/80 bg-rose-soft text-rose-ink',
     rowMarker: '⊘',
     icon: CircleSlash,
     emptyText: 'No missing requirements were flagged.',
@@ -81,6 +84,8 @@ export function RequirementsSection({
   activeFilter,
   onFilterChange,
   highlightedId,
+  decisions,
+  onDecide,
   heading = 'Requirements',
   subHeader,
 }: RequirementsSectionProps) {
@@ -131,16 +136,16 @@ export function RequirementsSection({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onFilterChange(tab)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest ${
                   isActive
-                    ? 'bg-[#123B30] text-[#FFFFFF]'
-                    : 'text-[#565B52] hover:text-[#123B30] hover:bg-[#F8F3ED]'
+                    ? 'bg-forest text-card'
+                    : 'text-charcoal-muted hover:text-forest hover:bg-ivory'
                 }`}
               >
                 <span>{label}</span>
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
-                    isActive ? 'text-[#EFA8B2]' : 'text-[#565B52]'
+                    isActive ? 'text-blush' : 'text-charcoal-muted'
                   }`}
                 >
                   {counts[tab]}
@@ -153,7 +158,7 @@ export function RequirementsSection({
 
       {subHeader}
 
-      <div className="space-y-8">
+      <div key={activeFilter} className="page-enter space-y-8">
         {visibleGroups.map((status) => {
           const meta = GROUP_META[status];
           const Icon = meta.icon;
@@ -175,18 +180,18 @@ export function RequirementsSection({
                   <h3 className={`font-sans text-sm font-semibold ${meta.labelColor}`}>
                     {meta.statusTag}
                   </h3>
-                  <span aria-hidden="true" className="text-[#565B52]/40">
+                  <span aria-hidden="true" className="text-charcoal-muted/40">
                     ·
                   </span>
-                  <span className="font-mono text-xs tabular-nums text-[#565B52]">
+                  <span className="font-mono text-xs tabular-nums text-charcoal-muted">
                     {items.length} {items.length === 1 ? 'item' : 'items'}
                   </span>
                 </div>
-                <p className="text-xs text-[#565B52]">{meta.description}</p>
+                <p className="text-xs text-charcoal-muted">{meta.description}</p>
               </div>
 
               {items.length === 0 ? (
-                <p className="px-5 py-4 text-sm text-[#565B52]">
+                <p className="px-5 py-4 text-sm text-charcoal-muted">
                   {meta.emptyText}
                 </p>
               ) : (
@@ -198,7 +203,7 @@ export function RequirementsSection({
                         key={req.id}
                         id={`req-${req.id}`}
                         className={`scroll-mt-28 px-5 py-6 sm:px-7 transition-colors duration-200 ${
-                          isHighlighted ? 'bg-[#FBECEF]/60' : 'hover:bg-[#FCFAF7]'
+                          isHighlighted ? 'bg-blush-soft/60' : 'hover:bg-paper'
                         }`}
                       >
                         <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
@@ -215,18 +220,18 @@ export function RequirementsSection({
                               </h4>
                               <span
                                 aria-hidden="true"
-                                className="text-[#565B52]/40 text-xs"
+                                className="text-charcoal-muted/40 text-xs"
                               >
                                 ·
                               </span>
-                              <span className="font-mono text-xs tabular-nums text-[#565B52]">
+                              <span className="font-mono text-xs tabular-nums text-charcoal-muted">
                                 {req.id}
                               </span>
                             </div>
 
                             {req.evidence ? (
                               <p className="text-sm leading-relaxed text-charcoal-muted pl-7">
-                                <span className="font-medium text-[#242923]">
+                                <span className="font-medium text-charcoal">
                                   Source phrase:{' '}
                                 </span>
                                 <span className="inline-block rounded-md bg-blush-soft px-2 py-0.5 font-display italic text-forest">
@@ -234,8 +239,8 @@ export function RequirementsSection({
                                 </span>
                               </p>
                             ) : (
-                              <p className="text-sm text-[#565B52] pl-7">
-                                <span className="font-medium text-[#242923]">
+                              <p className="text-sm text-charcoal-muted pl-7">
+                                <span className="font-medium text-charcoal">
                                   Source phrase:{' '}
                                 </span>
                                 Not stated in the client request.
@@ -243,8 +248,8 @@ export function RequirementsSection({
                             )}
 
                             {req.note && (
-                              <p className="text-sm leading-relaxed text-[#565B52] max-w-[70ch] pl-7">
-                                <span className="font-medium text-[#242923]">
+                              <p className="text-sm leading-relaxed text-charcoal-muted max-w-[70ch] pl-7">
+                                <span className="font-medium text-charcoal">
                                   Note:{' '}
                                 </span>
                                 {req.note}
@@ -252,7 +257,21 @@ export function RequirementsSection({
                             )}
                           </div>
 
-                          <div className="shrink-0 pl-7 md:pl-0 md:text-right">
+                          <div className="shrink-0 pl-7 md:pl-0 md:text-right space-y-2">
+                            <label className="block text-left md:text-right">
+                              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-charcoal-muted">Board decision</span>
+                              <select
+                                aria-label={`Decision for ${req.name}`}
+                                value={decisions[req.id] ?? defaultDecision(req.status)}
+                                onChange={(event) => onDecide(req.id, event.target.value as Decision)}
+                                className="field w-full min-w-36 px-2.5 py-1.5 text-xs font-semibold"
+                              >
+                                <option value="proposed">Proposed</option>
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                              </select>
+                            </label>
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${meta.markerClass}`}
                             >

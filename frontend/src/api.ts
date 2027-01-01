@@ -1,7 +1,8 @@
-import type {
+  import type {
   ApiErrorInfo,
   BriefAnalysis,
   ClarificationQuestion,
+  InsightsResponse,
   ProjectBrief,
   RefineResponse,
   RefinementChange,
@@ -12,7 +13,7 @@ import type {
  * Toggle between hardcoded local sample data (true) and the real FastAPI backend (false).
  * Both modes share identical input/output shapes so UI components never need to change.
  */
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
 export const SAMPLE_PROJECT_REQUEST =
   'Build a modern website for my bakery with online ordering and booking. I need it ASAP.';
@@ -206,11 +207,64 @@ const MOCK_REFINE_RESPONSE: RefineResponse = {
       evidence: 'Follow-up notes state no booking is needed.',
     },
   ],
+  updated_analysis: MOCK_ANALYSIS,
+  warnings: [],
 };
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
+  });
+}
+
+function createMockAnalysis(projectRequest: string): BriefAnalysis {
+  const request = projectRequest.trim();
+  const lower = request.toLowerCase();
+
+  // Keep mock mode useful for frontend demos: derive the sample analysis from
+  // the brief instead of returning the bakery fixture for every new project.
+  const titleMatch = request.match(/(?:build|create|develop|design)\s+(?:a|an|the)?\s*([^.!?]+)/i);
+  let title = titleMatch?.[1]?.trim() || request.split(/[.!?]/)[0]?.trim() || 'New Project';
+  title = title.replace(/\s+(?:where|that|which)\s+.*$/i, '').trim();
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+
+  const featureText = request.match(/(?:where|that lets|that allows|with)\s+(.+)/i)?.[1] || request;
+  const featureParts = featureText
+    .replace(/[.!?]+$/, '')
+    .split(/,|\band\b/i)
+    .map((part) => part.trim().replace(/^(?:users? can|the system should|it should)\s+/i, '').trim())
+    .filter((part) => part.length > 2);
+
+  const uniqueFeatures = [...new Set(featureParts)].slice(0, 10);
+  const requirements: Requirement[] = uniqueFeatures.map((feature, index) => ({
+    id: `mock-req-${index + 1}`,
+    name: feature.charAt(0).toUpperCase() + feature.slice(1),
+    status: 'confirmed' as const,
+    evidence: feature,
+    note: `The project brief explicitly requests ${feature}. Further details and acceptance criteria should be confirmed.`,
+  }));
+
+  if (requirements.length === 0) {
+    requirements.push({
+      id: 'mock-req-1',
+      name: title,
+      status: 'confirmed',
+      evidence: request,
+      note: 'The project brief identifies this as the core project goal. Detailed functionality needs clarification.',
+    });
+  }
+
+  return sanitizeAnalysis({
+    requirements,
+    ambiguities: ['Detailed workflows, user roles, and acceptance criteria need confirmation.', 'Integrations, security expectations, and launch constraints are not fully specified.'],
+    missing_information: ['Target users and permissions.', 'Platform, integrations, and technical constraints.', 'Timeline, budget, and acceptance criteria.'],
+    suggestions: ['Prioritize the core user journey for the first release.', 'Define measurable acceptance criteria for each requirement.'],
+    questions: [],
+    brief: {
+      title,
+      summary: request,
+      deliverables: requirements.map((requirement) => requirement.name),
+    },
   });
 }
 
@@ -257,6 +311,8 @@ function cloneMockRefine(): RefineResponse {
       after: change.after,
       evidence: change.evidence,
     })),
+    updated_analysis: cloneMockAnalysis(),
+    warnings: [],
   };
 }
 
@@ -453,32 +509,162 @@ function validateAnalyzePayload(data: unknown): BriefAnalysis {
   });
 }
 
+type Obj = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown) => typeof v === 'string';
+const isStrOrNull = (v: unknown) => v === null || typeof v === 'string';
+const isStrList = (v: unknown) => Array.isArray(v) && v.every(isStr);
+const isOneOf = (v: unknown, options: string[]) => options.includes(v as string);
+const isList = (v: unknown, check: (item: Obj) => boolean) =>
+  Array.isArray(v) && v.every((item) => isObj(item) && check(item));
+
+function isAnalysis(v: unknown): boolean {
+  return (
+    isObj(v) &&
+    isList(v.requirements, (r) =>
+      isStr(r.id) && isStr(r.name) && isOneOf(r.status, ['confirmed', 'unclear', 'missing']) &&
+      isStrOrNull(r.evidence) && isStrOrNull(r.note)) &&
+    isStrList(v.ambiguities) &&
+    isStrList(v.missing_information) &&
+    isStrList(v.suggestions) &&
+    isList(v.questions, (q) =>
+      isStr(q.id) && isStr(q.text) && isStr(q.reason) && isStrOrNull(q.requirement_id) &&
+      isObj(q.factors) && typeof q.priority_score === 'number') &&
+    isObj(v.brief) &&
+    isStr(v.brief.title) && isStr(v.brief.summary) && isStrList(v.brief.deliverables)
+  );
+}
+
 function validateRefinePayload(data: unknown): RefineResponse {
-  if (!data || typeof data !== 'object' || !Array.isArray((data as { changes?: unknown }).changes)) {
+  const valid =
+    isObj(data) &&
+    isList(data.changes, (c) =>
+      isStr(c.id) && isOneOf(c.type, ['new', 'modified', 'pending', 'conflicting']) &&
+      isStrOrNull(c.requirement_id) && isStrOrNull(c.before) &&
+      isStr(c.after) && isStr(c.evidence)) &&
+    isAnalysis(data.updated_analysis) &&
+    isStrList(data.warnings);
+
+  if (!valid) {
     throw new BriefApiError({
       status: 502,
       title: 'Unexpected refinement response',
-      message: 'The server did not return a valid list of changes.',
+      message: 'The server response did not match the expected changes, updated brief and warnings. Your brief was not changed.',
     });
   }
 
-  const rawChanges = (data as { changes: RefinementChange[] }).changes;
+  const response = data as unknown as RefineResponse;
   return {
-    changes: rawChanges.map((change) => ({
-      id: String(change.id),
-      type: change.type,
-      requirement_id: change.requirement_id === undefined ? null : change.requirement_id,
-      before: change.before === undefined ? null : change.before,
-      after: String(change.after),
-      evidence: String(change.evidence),
-    })),
+    changes: response.changes,
+    updated_analysis: sanitizeAnalysis(response.updated_analysis),
+    warnings: response.warnings,
   };
+}
+
+const LEVELS = ['low', 'medium', 'high'];
+
+function validateInsightsPayload(data: unknown): InsightsResponse {
+  const valid =
+    isObj(data) &&
+    isList(data.impacts, (i) =>
+      isStr(i.id) && isStr(i.requirement_id) && isStr(i.affected_component) &&
+      isStr(i.explanation) && isStr(i.reasoning) && isOneOf(i.level, LEVELS) &&
+      isOneOf(i.basis, ['client_stated', 'ai_inferred']) && isStrOrNull(i.evidence)) &&
+    isList(data.stress_tests, (t) =>
+      isStr(t.id) && isStr(t.description) && isStrList(t.requirement_ids) &&
+      isStr(t.what_could_go_wrong) && isStr(t.clarify_or_test) && isOneOf(t.severity, LEVELS)) &&
+    isList(data.risks, (r) =>
+      isStr(r.id) && isStr(r.description) && isStrList(r.requirement_ids) &&
+      isOneOf(r.category, ['confirmed_scope_change', 'potential_scope_expansion', 'inferred_risk']) &&
+      isStr(r.explanation) && isStrOrNull(r.evidence) && isStr(r.consequence) &&
+      isOneOf(r.severity, LEVELS) && isStr(r.recommended_action)) &&
+    isStrList(data.warnings);
+
+  if (!valid) {
+    throw new BriefApiError({
+      status: 502,
+      title: 'Unexpected insights response',
+      message: 'The server response did not match the expected insights. Your brief was not changed.',
+    });
+  }
+  return data as unknown as InsightsResponse;
+}
+
+export async function getInsights(
+  analysis: BriefAnalysis,
+  changes: RefinementChange[],
+  newNotes: string | null
+): Promise<InsightsResponse> {
+  if (USE_MOCK) {
+    await wait(MOCK_DELAY_MS);
+    // Local demo insights: clearly illustrative, not backend-generated findings.
+    const changedRequirementIds = changes
+      .map((change) => change.requirement_id)
+      .filter((id): id is string => Boolean(id));
+    const firstRequirementId = changedRequirementIds[0] || analysis.requirements[0]?.id || 'req-1';
+    return {
+      impacts: [{
+        id: 'mock-impact-1',
+        requirement_id: firstRequirementId,
+        affected_component: 'Related user experience and implementation scope',
+        explanation: 'A requirement change may affect connected screens, workflows, acceptance criteria, and implementation estimates.',
+        level: 'medium',
+        reasoning: 'This is a demonstration insight generated from local sample data. Confirm dependencies with the project team.',
+        basis: 'ai_inferred',
+        evidence: newNotes,
+      }],
+      stress_tests: [{
+        id: 'mock-stress-1',
+        description: 'Check the updated workflow alongside existing requirements.',
+        requirement_ids: changedRequirementIds,
+        what_could_go_wrong: 'The updated behavior may conflict with an existing workflow or leave an edge case undefined.',
+        clarify_or_test: 'Walk through the main success path, an invalid-input path, and a failure/retry path with the client.',
+        severity: 'medium',
+      }],
+      risks: [{
+        id: 'mock-risk-1',
+        category: 'inferred_risk',
+        description: 'Related scope and acceptance criteria may need clarification.',
+        requirement_ids: changedRequirementIds,
+        explanation: 'A change can introduce work in connected components that is not explicitly described in the meeting notes.',
+        evidence: newNotes,
+        consequence: 'Effort estimates or delivery expectations could be inaccurate if dependencies remain undefined.',
+        severity: 'medium',
+        recommended_action: 'Review affected components and agree on acceptance criteria before implementation.',
+      }],
+      warnings: ['Demo-only mock insights: these are illustrative AI-style examples, not backend analysis or confirmed project requirements.'],
+    };
+  }
+
+  const endpoint = '/api/brief/insights';
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        analysis: sanitizeAnalysis(analysis),
+        changes,
+        new_notes: newNotes,
+      }),
+    });
+  } catch {
+    throw buildNetworkError(endpoint);
+  }
+
+  if (!response.ok) {
+    throw new BriefApiError(await parseErrorResponse(response));
+  }
+
+  return validateInsightsPayload(await response.json().catch(() => null));
 }
 
 export async function analyze(projectRequest: string): Promise<BriefAnalysis> {
   if (USE_MOCK) {
     await wait(MOCK_DELAY_MS);
-    return cloneMockAnalysis();
+    return createMockAnalysis(projectRequest);
   }
 
   const endpoint = '/api/brief/analyze';

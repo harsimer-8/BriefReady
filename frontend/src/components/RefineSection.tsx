@@ -31,33 +31,33 @@ const CHANGE_META: Record<
 > = {
   new: {
     label: 'New requirement',
-    containerClass: 'bg-[#EFF4F0] border border-[#6B8E76]/70',
-    headerClass: 'text-[#123B30]',
-    markerClass: 'border-[#6B8E76]/60 bg-[#FFFFFF] text-[#123B30]',
+    containerClass: 'bg-sage-soft border border-sage/70',
+    headerClass: 'text-forest',
+    markerClass: 'border-sage/60 bg-card text-forest',
     marker: '+',
     icon: PlusCircle,
   },
   modified: {
     label: 'Modified',
-    containerClass: 'bg-[#F9F2E4] border border-dashed border-[#B88A44]',
-    headerClass: 'text-[#5C4014]',
-    markerClass: 'border-[#B88A44]/70 bg-[#FFFFFF] text-[#5C4014]',
+    containerClass: 'bg-amber-soft border border-dashed border-amber-warm',
+    headerClass: 'text-amber-ink',
+    markerClass: 'border-amber-warm/70 bg-card text-amber-ink',
     marker: 'Δ',
     icon: PencilLine,
   },
   pending: {
     label: 'Pending',
-    containerClass: 'bg-[#F3EDE4] border border-dashed border-[#B8AA98]',
-    headerClass: 'text-[#565B52]',
-    markerClass: 'border-[#B8AA98] bg-[#FFFFFF] text-[#565B52]',
+    containerClass: 'bg-taupe-soft border border-dashed border-taupe',
+    headerClass: 'text-charcoal-muted',
+    markerClass: 'border-taupe bg-card text-charcoal-muted',
     marker: '…',
     icon: Clock,
   },
   conflicting: {
     label: 'Conflicting — Review',
-    containerClass: 'bg-[#FAECEF] pattern-missing-hatch border border-[#B86A77]',
-    headerClass: 'text-[#5B232D]',
-    markerClass: 'border-[#B86A77] bg-[#FFFFFF] text-[#5B232D]',
+    containerClass: 'bg-rose-soft pattern-missing-hatch border border-rose-muted',
+    headerClass: 'text-rose-ink',
+    markerClass: 'border-rose-muted bg-card text-rose-ink',
     marker: '!',
     icon: AlertTriangle,
   },
@@ -92,14 +92,14 @@ export function RefinementChangesSection({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#565B52]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-charcoal-muted">
           {(['new', 'modified', 'pending', 'conflicting'] as const).map(
             (type) => {
               const count = changes.filter((c) => c.type === type).length;
               if (count === 0) return null;
               return (
                 <span key={type} className="tabular-nums whitespace-nowrap">
-                  <span className="font-semibold text-[#123B30]">
+                  <span className="font-semibold text-forest">
                     {CHANGE_META[type].label}:
                   </span>{' '}
                   <span className="font-mono">{count}</span>
@@ -122,8 +122,8 @@ export function RefinementChangesSection({
             const meta = CHANGE_META[change.type] || CHANGE_META.pending;
             const Icon = meta.icon;
             const isApplied = appliedChangeIds.includes(change.id);
-            const canAddToBrief =
-              change.type === 'new' || change.type === 'modified';
+            // The backend already adds confirmed new items to deliverables.
+            const canAddToBrief = change.type === 'modified';
 
             return (
               <li
@@ -145,15 +145,15 @@ export function RefinementChangesSection({
                     <span className={`font-semibold ${meta.headerClass}`}>
                       {meta.label}
                     </span>
-                    <span aria-hidden="true" className="text-[#565B52]/40">
+                    <span aria-hidden="true" className="text-charcoal-muted/40">
                       ·
                     </span>
-                    <span className="font-mono tabular-nums text-[#565B52]">
+                    <span className="font-mono tabular-nums text-charcoal-muted">
                       {change.id}
                     </span>
                     {change.requirement_id && (
                       <>
-                        <span aria-hidden="true" className="text-[#565B52]/40">
+                        <span aria-hidden="true" className="text-charcoal-muted/40">
                           ·
                         </span>
                         {onJumpToRequirement ? (
@@ -162,16 +162,16 @@ export function RefinementChangesSection({
                             onClick={() =>
                               onJumpToRequirement(change.requirement_id!)
                             }
-                            className="inline-flex items-center gap-1 font-mono tabular-nums text-[#123B30] underline decoration-[#EFA8B2] decoration-2 underline-offset-4 hover:text-[#7A323F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] cursor-pointer"
+                            className="inline-flex items-center gap-1 font-mono tabular-nums text-forest underline decoration-blush decoration-2 underline-offset-4 hover:text-blush-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer"
                           >
                             <span>Ref: {change.requirement_id}</span>
                             <ArrowUpRight
-                              className="h-3.5 w-3.5 text-[#B86A77]"
+                              className="h-3.5 w-3.5 text-rose-muted"
                               aria-hidden="true"
                             />
                           </button>
                         ) : (
-                          <span className="font-mono tabular-nums text-[#242923]">
+                          <span className="font-mono tabular-nums text-charcoal">
                             Ref: {change.requirement_id}
                           </span>
                         )}
@@ -188,7 +188,7 @@ export function RefinementChangesSection({
                     >
                       {isApplied ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-[#3D6A4F]" aria-hidden="true" />
+                          <Check className="confirm h-3.5 w-3.5 text-sage-ink" aria-hidden="true" />
                           Added to deliverables
                         </>
                       ) : (
@@ -204,10 +204,10 @@ export function RefinementChangesSection({
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {change.before !== null && (
                     <div className="space-y-1">
-                      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                         Before
                       </p>
-                      <p className="text-sm leading-relaxed text-[#565B52] line-through decoration-[#565B52]/50">
+                      <p className="text-sm leading-relaxed text-charcoal-muted line-through decoration-charcoal-muted/50">
                         {change.before}
                       </p>
                     </div>
@@ -217,7 +217,7 @@ export function RefinementChangesSection({
                       change.before === null ? 'md:col-span-2' : ''
                     }`}
                   >
-                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                       After
                     </p>
                     <p className="font-display text-lg leading-relaxed text-charcoal">
@@ -226,8 +226,8 @@ export function RefinementChangesSection({
                   </div>
                 </div>
 
-                <p className="text-xs leading-relaxed text-[#565B52] pt-1">
-                  <span className="font-semibold text-[#242923]">
+                <p className="text-xs leading-relaxed text-charcoal-muted pt-1">
+                  <span className="font-semibold text-charcoal">
                     Evidence:{' '}
                   </span>
                   <span className="italic">“{change.evidence}”</span>

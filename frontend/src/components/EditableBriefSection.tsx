@@ -144,7 +144,7 @@ export function EditableBriefSection({
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-blush" aria-hidden="true" />
+                <Check className="confirm h-3.5 w-3.5 text-blush" aria-hidden="true" />
                 Copied
               </>
             ) : (
@@ -157,17 +157,17 @@ export function EditableBriefSection({
         </div>
       </div>
 
-      <div className="card mx-auto max-w-[880px] border-t-4 border-t-forest px-5 py-7 sm:px-12 sm:py-12 space-y-8 shadow-lift">
+      <div className="card mx-auto max-w-[1120px] border-t-4 border-t-forest px-5 py-7 sm:px-12 sm:py-12 space-y-8 shadow-lift">
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <label
               htmlFor="brief-title"
-              className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#565B52]"
+              className="text-[11px] font-medium uppercase tracking-[0.12em] text-charcoal-muted"
             >
               Project title
             </label>
             {isModified && (
-              <span className="text-xs font-medium text-[#7A323F]">
+              <span className="text-xs font-medium text-blush-deep">
                 Edited locally
               </span>
             )}
@@ -185,7 +185,7 @@ export function EditableBriefSection({
         <div className="space-y-1.5">
           <label
             htmlFor="brief-summary"
-            className="block text-[11px] font-medium uppercase tracking-[0.12em] text-[#565B52]"
+            className="block text-[11px] font-medium uppercase tracking-[0.12em] text-charcoal-muted"
           >
             Summary
           </label>
@@ -204,14 +204,14 @@ export function EditableBriefSection({
             <h3 className="font-display text-2xl font-semibold text-forest">
               Deliverables Checklist
             </h3>
-            <span className="font-mono text-xs tabular-nums text-[#565B52]">
+            <span className="font-mono text-xs tabular-nums text-charcoal-muted">
               {brief.deliverables.length}{' '}
               {brief.deliverables.length === 1 ? 'item' : 'items'}
             </span>
           </div>
 
           {brief.deliverables.length === 0 ? (
-            <p className="text-sm text-[#565B52]">
+            <p className="text-sm text-charcoal-muted">
               No deliverables listed yet. Add the first deliverable below.
             </p>
           ) : (
@@ -219,7 +219,7 @@ export function EditableBriefSection({
               {brief.deliverables.map((item, index) => (
                 <li key={index} className="flex items-center gap-2.5">
                   <span
-                    className="w-6 shrink-0 font-display text-sm italic font-semibold tabular-nums text-[#B86A77] text-right"
+                    className="w-6 shrink-0 font-display text-sm italic font-semibold tabular-nums text-rose-muted text-right"
                     aria-hidden="true"
                   >
                     {String(index + 1).padStart(2, '0')}
@@ -237,7 +237,7 @@ export function EditableBriefSection({
                     type="button"
                     onClick={() => handleRemoveDeliverable(index)}
                     aria-label={`Remove deliverable ${index + 1}`}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#565B52] transition-colors hover:bg-[#FAECEF] hover:text-[#7A323F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] cursor-pointer"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-charcoal-muted transition-colors hover:bg-rose-soft hover:text-blush-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -271,7 +271,7 @@ export function EditableBriefSection({
 
         {onSendToRefine && (
           <div className="flex flex-col gap-3 border-t border-beige pt-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs leading-relaxed text-[#565B52]">
+            <p className="text-xs leading-relaxed text-charcoal-muted">
               Have follow-up meeting notes? Carry this brief into the Existing Project tab to generate an updated brief.
             </p>
             <button

@@ -23,6 +23,7 @@ import {
   Loader2,
   PencilLine,
   PlusCircle,
+  Save,
   Upload,
 } from 'lucide-react';
 import {
@@ -37,6 +38,10 @@ import {
   refine,
   sanitizeAnalysis,
 } from './api';
+import { ClarityScore } from './components/ClarityScore';
+import { DecisionBoard } from './components/DecisionBoard';
+import { ProjectsSection } from './components/ProjectsSection';
+import { InsightsSection } from './components/InsightsSection';
 import { EditableBriefSection } from './components/EditableBriefSection';
 import { ErrorBanner } from './components/ErrorBanner';
 import { GapsAndSuggestionsSection } from './components/GapsAndSuggestionsSection';
@@ -52,6 +57,15 @@ import type {
   ProjectBrief,
   RefinementChange,
 } from './types';
+import {
+  addVersion,
+  defaultDecision,
+  loadProjects,
+  storeProjects,
+  type Decision,
+  type Decisions,
+  type SavedProject,
+} from './projects';
 
 type WorkflowMode = 'new' | 'existing';
 type PageId =
@@ -60,7 +74,11 @@ type PageId =
   | 'requirements'
   | 'questions'
   | 'suggestions'
-  | 'brief';
+  | 'brief'
+  | 'board'
+  | 'projects';
+
+const LAST_ACTIVE_PROJECT_KEY = 'briefready.lastActiveProject.v1';
 
 const VALID_PAGES: PageId[] = [
   'home',
@@ -69,6 +87,8 @@ const VALID_PAGES: PageId[] = [
   'questions',
   'suggestions',
   'brief',
+  'board',
+  'projects',
 ];
 
 function getPageFromHash(): PageId {
@@ -142,8 +162,27 @@ export default function App() {
     useState<ProjectBrief | null>(null);
   const [appliedChangeIds, setAppliedChangeIds] = useState<string[]>([]);
 
+  const [refineWarnings, setRefineWarnings] = useState<string[]>([]);
+  // The notes that produced the current changes (the textarea may be edited later).
+  const [refinedNotes, setRefinedNotes] = useState<string | null>(null);
+  const [refineRun, setRefineRun] = useState(0);
+
   // Shared UI state
   const [copiedBrief, setCopiedBrief] = useState(false);
+
+  // Board decisions and saved projects (kept outside the API data shapes)
+  const [decisions, setDecisions] = useState<Record<WorkflowMode, Decisions>>({
+    new: {},
+    existing: {},
+  });
+  const [projectIds, setProjectIds] = useState<Record<WorkflowMode, string | null>>({
+    new: null,
+    existing: null,
+  });
+  const [projects, setProjects] = useState<SavedProject[]>(() => loadProjects());
+  const hasRestoredProjectRef = useRef(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'failed'>('idle');
+  const saveTimerRef = useRef<number | null>(null);
 
   const highlightTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -168,6 +207,9 @@ export default function App() {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
     };
   }, []);
 
@@ -187,6 +229,20 @@ export default function App() {
   }, [page]);
 
   function navigateTo(nextPage: PageId) {
+    try {
+      const saved = window.localStorage.getItem(LAST_ACTIVE_PROJECT_KEY);
+      if (saved) {
+        const active = JSON.parse(saved) as { projectId?: string; versionIndex?: number };
+        if (active.projectId) {
+          window.localStorage.setItem(
+            LAST_ACTIVE_PROJECT_KEY,
+            JSON.stringify({ ...active, page: nextPage })
+          );
+        }
+      }
+    } catch {
+      // Navigation should continue even if browser storage is unavailable.
+    }
     setPage(nextPage);
     const nextHash = getHashForPage(nextPage);
     if (window.location.hash !== nextHash) {
@@ -210,6 +266,7 @@ export default function App() {
         { id: 'brief', label: 'Brief' },
         { id: 'changes', label: 'Changes' },
         { id: 'requirements', label: 'Requirements' },
+        { id: 'board', label: 'Board' },
         { id: 'questions', label: 'Questions' },
         { id: 'suggestions', label: 'Suggestions' },
       ];
@@ -218,6 +275,7 @@ export default function App() {
       { id: 'home', label: 'Home' },
       { id: 'brief', label: 'Brief' },
       { id: 'requirements', label: 'Requirements' },
+      { id: 'board', label: 'Board' },
       { id: 'questions', label: 'Questions' },
       { id: 'suggestions', label: 'Suggestions' },
     ];
@@ -230,6 +288,12 @@ export default function App() {
     currentPageIndex >= 0 && currentPageIndex < pageOrder.length - 1
       ? pageOrder[currentPageIndex + 1]
       : null;
+
+  // Saved projects is always reachable, but sits outside the Back / Next sequence.
+  const navItems: Array<{ id: PageId; label: string }> = [
+    ...pageOrder,
+    { id: 'projects', label: 'Projects' },
+  ];
 
   const requestCharCount = projectRequest.length;
   const requestOverLimit = requestCharCount > MAX_TEXT_LENGTH;
@@ -253,6 +317,21 @@ export default function App() {
     refinedAnalysis !== null &&
     originalRefinedBrief !== null &&
     !briefsEqual(refinedAnalysis.brief, originalRefinedBrief);
+
+  function handleStartNewProject() {
+    // Start with a clean intake form without deleting any saved project/results.
+    setProjectRequest('');
+    setAnalyzeError(null);
+    setMode('new');
+  }
+
+  function handleStartExistingProject() {
+    // Keep saved project data intact, but make the refinement form ready for fresh input.
+    setOldBriefJson('');
+    setMeetingNotes('');
+    setRefineError(null);
+    setMode('existing');
+  }
 
   function handleFillNewSample() {
     setProjectRequest(SAMPLE_PROJECT_REQUEST);
@@ -308,6 +387,7 @@ export default function App() {
     try {
       const result = await analyze(projectRequest);
       setAnalysis(result);
+      resetProjectState('new');
       setOriginalBrief({
         title: result.brief.title,
         summary: result.brief.summary,
@@ -360,14 +440,25 @@ export default function App() {
     try {
       const response = await refine(previousBrief, meetingNotes);
       setRefinementChanges(response.changes);
-      const nextBrief = sanitizeAnalysis(previousBrief);
+      resetProjectState('existing');
+      setRefineWarnings(response.warnings);
+      setRefinedNotes(meetingNotes);
+      setRefineRun((run) => run + 1);
+      // A disputed requirement must not start as approved on the board.
+      const disputed: Decisions = {};
+      response.changes.forEach((c) => {
+        if (c.type === 'conflicting' && c.requirement_id) disputed[c.requirement_id] = 'pending';
+      });
+      setDecisions((prev) => ({ ...prev, existing: disputed }));
+      const nextBrief = response.updated_analysis;
       setRefinedAnalysis(nextBrief);
       setOriginalRefinedBrief({
         title: nextBrief.brief.title,
         summary: nextBrief.brief.summary,
         deliverables: [...nextBrief.brief.deliverables],
       });
-      navigateTo('brief');
+      // Open the comparison immediately so users can review what changed.
+      navigateTo('changes');
     } catch (err) {
       if (err instanceof BriefApiError) {
         setRefineError(err.info);
@@ -383,6 +474,162 @@ export default function App() {
       }
     } finally {
       setIsRefining(false);
+    }
+  }
+
+  function resetProjectState(target: WorkflowMode) {
+    setDecisions((prev) => ({ ...prev, [target]: {} }));
+    setProjectIds((prev) => ({ ...prev, [target]: null }));
+  }
+
+  function handleDecide(requirementId: string, decision: Decision) {
+    setDecisions((prev) => ({
+      ...prev,
+      [mode]: { ...prev[mode], [requirementId]: decision },
+    }));
+  }
+
+  function handleSaveProject() {
+    const original = mode === 'new' ? originalBrief : originalRefinedBrief;
+    if (!activeAnalysis || !original) return;
+    const id = projectIds[mode] ?? `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const complete: Decisions = {};
+    activeAnalysis.requirements.forEach((r) => {
+      complete[r.id] = decisions[mode][r.id] ?? defaultDecision(r.status);
+    });
+    // Read again so projects saved in another tab are not overwritten.
+    const next = addVersion(loadProjects(), id, {
+      savedAt: new Date().toISOString(),
+      mode,
+      analysis: activeAnalysis,
+      originalBrief: original,
+      decisions: complete,
+      changes: mode === 'existing' ? refinementChanges : null,
+      appliedChangeIds: mode === 'existing' ? appliedChangeIds : [],
+      warnings: mode === 'existing' ? refineWarnings : [],
+      notes: mode === 'existing' ? refinedNotes : null,
+    });
+    const stored = storeProjects(next);
+    if (stored) {
+      setProjects(next);
+      setProjectIds((prev) => ({ ...prev, [mode]: id }));
+      try {
+        window.localStorage.setItem(
+          LAST_ACTIVE_PROJECT_KEY,
+          JSON.stringify({ projectId: id, versionIndex: 0, page })
+        );
+      } catch {
+        // The project is saved even if the last-opened pointer cannot be stored.
+      }
+    }
+    setSaveStatus(stored ? 'saved' : 'failed');
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => setSaveStatus('idle'), 2500);
+  }
+
+  function handleOpenProject(projectId: string, versionIndex: number) {
+    const version = projects.find((p) => p.id === projectId)?.history[versionIndex];
+    if (!version) return;
+    const analysisCopy = sanitizeAnalysis(version.analysis);
+    if (version.mode === 'new') {
+      setAnalysis(analysisCopy);
+      setOriginalBrief(version.originalBrief);
+    } else {
+      setRefinedAnalysis(analysisCopy);
+      setOriginalRefinedBrief(version.originalBrief);
+      setRefinementChanges(version.changes ?? []);
+      setAppliedChangeIds(version.appliedChangeIds);
+      setRefineWarnings(version.warnings ?? []);
+      setRefinedNotes(version.notes ?? null);
+      setRefineRun((run) => run + 1);
+    }
+    setMode(version.mode);
+    setDecisions((prev) => ({ ...prev, [version.mode]: version.decisions }));
+    setProjectIds((prev) => ({ ...prev, [version.mode]: projectId }));
+    setRequirementFilter('all');
+    try {
+      window.localStorage.setItem(
+        LAST_ACTIVE_PROJECT_KEY,
+        JSON.stringify({ projectId, versionIndex, page: 'brief' })
+      );
+    } catch {
+      // Opening a project should work even if browser storage is unavailable.
+    }
+    navigateTo('brief');
+  }
+
+  useEffect(() => {
+    if (hasRestoredProjectRef.current) return;
+
+    let saved: { projectId?: string; versionIndex?: number; page?: PageId } | null = null;
+    try {
+      const raw = window.localStorage.getItem(LAST_ACTIVE_PROJECT_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch {
+      window.localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
+    }
+
+    if (!saved?.projectId) {
+      hasRestoredProjectRef.current = true;
+      return;
+    }
+
+    const project = projects.find((item) => item.id === saved?.projectId);
+    const versionIndex = Number.isInteger(saved.versionIndex) ? saved.versionIndex! : 0;
+    const version = project?.history[versionIndex];
+    if (!project || !version) {
+      window.localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
+      hasRestoredProjectRef.current = true;
+      return;
+    }
+
+    // Restore state directly. Calling handleOpenProject here would navigate to
+    // the Brief page first and could race with the saved page/hash on refresh.
+    hasRestoredProjectRef.current = true;
+    const analysisCopy = sanitizeAnalysis(version.analysis);
+    if (version.mode === 'new') {
+      setAnalysis(analysisCopy);
+      setOriginalBrief(version.originalBrief);
+    } else {
+      setRefinedAnalysis(analysisCopy);
+      setOriginalRefinedBrief(version.originalBrief);
+      setRefinementChanges(version.changes ?? []);
+      setAppliedChangeIds(version.appliedChangeIds ?? []);
+      setRefineWarnings(version.warnings ?? []);
+      setRefinedNotes(version.notes ?? null);
+      setRefineRun((run) => run + 1);
+    }
+    setMode(version.mode);
+    setDecisions((prev) => ({ ...prev, [version.mode]: version.decisions ?? {} }));
+    setProjectIds((prev) => ({ ...prev, [version.mode]: project.id }));
+    setRequirementFilter('all');
+
+    const restoredPage = saved.page && (VALID_PAGES as string[]).includes(saved.page)
+      ? saved.page
+      : 'brief';
+    setPage(restoredPage);
+    const restoredHash = getHashForPage(restoredPage);
+    if (window.location.hash !== restoredHash) {
+      window.history.replaceState(null, '', restoredHash);
+    }
+  }, [projects]);
+
+  function handleDeleteProject(projectId: string) {
+    const next = loadProjects().filter((p) => p.id !== projectId);
+    if (storeProjects(next)) {
+      setProjects(next);
+      try {
+        const active = JSON.parse(
+          window.localStorage.getItem(LAST_ACTIVE_PROJECT_KEY) ?? 'null'
+        ) as { projectId?: string } | null;
+        if (active?.projectId === projectId) {
+          window.localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
+        }
+      } catch {
+        window.localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
+      }
     }
   }
 
@@ -555,7 +802,7 @@ export default function App() {
           BriefReady
         </p>
         <h1 className="text-4xl font-medium text-forest">{title}</h1>
-        <p className="text-sm leading-relaxed text-[#565B52] max-w-[44ch] mx-auto">
+        <p className="text-sm leading-relaxed text-charcoal-muted max-w-[44ch] mx-auto">
           Start a new project request or refine an existing brief on the Home page to view this section.
         </p>
         <button
@@ -574,32 +821,32 @@ export default function App() {
 
   return (
     <div
-      className={`flex flex-col bg-[#F8F3ED] text-[#242923] ${
+      className={`flex flex-col bg-ivory text-charcoal ${
         'min-h-dvh'
       }`}
     >
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#123B30] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-[#FFFFFF] focus:outline-2 focus:outline-offset-2 focus:outline-[#EFA8B2]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-forest focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-card focus:outline-2 focus:outline-offset-2 focus:outline-blush"
       >
         Skip to main content
       </a>
 
       <header className="sticky top-0 z-30 shrink-0 border-b border-beige bg-ivory/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-20 max-w-[1200px] items-center justify-between gap-6 px-5 sm:px-6 lg:px-8">
+        <div className="shell flex h-20 items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
             onClick={() => navigateTo('home')}
-            className="font-display text-[1.75rem] font-bold tracking-tight text-forest whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-forest rounded-sm"
+            className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-tight text-forest whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-forest rounded-sm"
           >
             BriefReady
           </button>
 
           <nav
             aria-label="Primary pages"
-            className="hidden lg:flex items-center gap-8 text-sm font-medium"
+            className="hidden xl:flex items-center gap-5 2xl:gap-8 text-sm font-medium"
           >
-            {pageOrder.map((item) => {
+            {navItems.map((item) => {
               const isActive = page === item.id;
               return (
                 <button
@@ -607,7 +854,7 @@ export default function App() {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => navigateTo(item.id)}
-                  className={`border-b-2 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#123B30] ${
+                  className={`border-b-2 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-forest ${
                     isActive
                       ? 'border-forest text-forest font-semibold'
                       : 'border-transparent text-charcoal hover:border-blush hover:text-forest'
@@ -619,7 +866,24 @@ export default function App() {
             })}
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {activeAnalysis && hasActiveResults && (
+              <button
+                type="button"
+                onClick={handleSaveProject}
+                aria-label="Save project"
+                className="btn btn-sm btn-secondary"
+              >
+                {saveStatus === 'saved' ? (
+                  <Check className="confirm h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span aria-live="polite" className={saveStatus === 'failed' ? '' : 'hidden sm:inline'}>
+                  {saveStatus === 'saved' ? 'Saved' : saveStatus === 'failed' ? 'Not saved' : 'Save'}
+                </span>
+              </button>
+            )}
             {activeAnalysis ? (
               <button
                 type="button"
@@ -628,7 +892,7 @@ export default function App() {
               >
                 {copiedBrief ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-blush" aria-hidden="true" />
+                    <Check className="confirm h-3.5 w-3.5 text-blush" aria-hidden="true" />
                     Copied Brief
                   </>
                 ) : (
@@ -650,12 +914,11 @@ export default function App() {
           </div>
         </div>
 
-        {hasActiveResults && (
           <nav
             aria-label="Mobile page navigation"
-            className="flex lg:hidden items-center gap-1.5 overflow-x-auto border-t border-beige px-4 py-2"
+            className="flex xl:hidden items-center gap-1.5 overflow-x-auto border-t border-beige px-4 py-2"
           >
-            {pageOrder.map((item) => {
+            {navItems.map((item) => {
               const isActive = page === item.id;
               return (
                 <button
@@ -665,8 +928,8 @@ export default function App() {
                   onClick={() => navigateTo(item.id)}
                   className={`rounded-full px-4 py-2 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     isActive
-                      ? 'bg-[#123B30] text-[#FFFFFF]'
-                      : 'text-[#565B52] hover:bg-[#F8F3ED] hover:text-[#123B30]'
+                      ? 'bg-forest text-card'
+                      : 'text-charcoal-muted hover:bg-ivory hover:text-forest'
                   }`}
                 >
                   {item.label}
@@ -674,13 +937,11 @@ export default function App() {
               );
             })}
           </nav>
-        )}
       </header>
 
       <main
         id="main-content"
-        key={page}
-        className={`mx-auto w-full max-w-[1200px] flex-1 px-6 lg:px-8 ${
+        className={`shell flex-1 ${
           isHomePage
             ? 'flex flex-col justify-center py-10 lg:py-14 gap-5'
             : 'py-8 lg:py-12 space-y-8'
@@ -691,13 +952,13 @@ export default function App() {
           <div className="page-enter flex flex-col justify-center gap-6">
             <section
               id="start"
-              className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-center lg:gap-16"
+              className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:items-center lg:gap-14 2xl:gap-24"
             >
               <div className="space-y-6">
-                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#7A323F]">
+                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-blush-deep">
                   Requirements Brief Studio
                 </p>
-                <h1 className="text-[clamp(2.5rem,4.2vw,3.5rem)] font-semibold leading-[1.02] tracking-tight text-forest">
+                <h1 className="text-[clamp(2.5rem,4.2vw,4.25rem)] font-semibold leading-[1.02] tracking-tight text-forest">
                   Turn raw client input into a clear requirements brief.
                 </h1>
                 <p className="text-base leading-relaxed text-charcoal max-w-[44ch]">
@@ -717,8 +978,8 @@ export default function App() {
                     id="tab-new-project"
                     aria-selected={mode === 'new'}
                     aria-controls="panel-new-project"
-                    onClick={() => setMode('new')}
-                    className={`card-hover flex items-start gap-3 rounded-card p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] cursor-pointer ${
+                    onClick={handleStartNewProject}
+                    className={`card-hover flex items-start gap-3 rounded-card p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer ${
                       mode === 'new'
                         ? 'border border-forest bg-card ring-1 ring-forest/10'
                         : 'border border-beige bg-card/60 hover:bg-card hover:border-beige-line'
@@ -726,19 +987,19 @@ export default function App() {
                   >
                     <FilePlus2
                       className={`mt-0.5 h-4 w-4 shrink-0 ${
-                        mode === 'new' ? 'text-[#123B30]' : 'text-[#565B52]'
+                        mode === 'new' ? 'text-forest' : 'text-charcoal-muted'
                       }`}
                       aria-hidden="true"
                     />
                     <div className="min-w-0 space-y-0.5">
                       <span
                         className={`block font-display text-lg font-semibold ${
-                          mode === 'new' ? 'text-[#123B30]' : 'text-[#242923]'
+                          mode === 'new' ? 'text-forest' : 'text-charcoal'
                         }`}
                       >
                         New project
                       </span>
-                      <span className="block text-xs leading-snug text-[#565B52]">
+                      <span className="block text-xs leading-snug text-charcoal-muted">
                         Start with a fresh client request to extract requirements, questions, suggestions, and an editable brief.
                       </span>
                     </div>
@@ -750,8 +1011,8 @@ export default function App() {
                     id="tab-existing-project"
                     aria-selected={mode === 'existing'}
                     aria-controls="panel-existing-project"
-                    onClick={() => setMode('existing')}
-                    className={`card-hover flex items-start gap-3 rounded-card p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#123B30] cursor-pointer ${
+                    onClick={handleStartExistingProject}
+                    className={`card-hover flex items-start gap-3 rounded-card p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest cursor-pointer ${
                       mode === 'existing'
                         ? 'border border-forest bg-card ring-1 ring-forest/10'
                         : 'border border-beige bg-card/60 hover:bg-card hover:border-beige-line'
@@ -759,7 +1020,7 @@ export default function App() {
                   >
                     <GitCompareArrows
                       className={`mt-0.5 h-4 w-4 shrink-0 ${
-                        mode === 'existing' ? 'text-[#B86A77]' : 'text-[#565B52]'
+                        mode === 'existing' ? 'text-rose-muted' : 'text-charcoal-muted'
                       }`}
                       aria-hidden="true"
                     />
@@ -767,13 +1028,13 @@ export default function App() {
                       <span
                         className={`block font-display text-lg font-semibold ${
                           mode === 'existing'
-                            ? 'text-[#123B30]'
-                            : 'text-[#242923]'
+                            ? 'text-forest'
+                            : 'text-charcoal'
                         }`}
                       >
                         Existing project
                       </span>
-                      <span className="block text-xs leading-snug text-[#565B52]">
+                      <span className="block text-xs leading-snug text-charcoal-muted">
                         Enter your old brief and new meeting notes to spot changes and generate an updated brief.
                       </span>
                     </div>
@@ -826,8 +1087,8 @@ export default function App() {
                     <span
                       className={`font-mono text-xs tabular-nums ${
                         requestOverLimit
-                          ? 'font-semibold text-[#7A323F] underline'
-                          : 'text-[#565B52]'
+                          ? 'font-semibold text-blush-deep underline'
+                          : 'text-charcoal-muted'
                       }`}
                     >
                       {requestCharCount.toLocaleString()} /{' '}
@@ -842,15 +1103,15 @@ export default function App() {
                     disabled={isAnalyzing}
                     onChange={(e) => setProjectRequest(e.target.value)}
                     placeholder="Paste the client's project description, goals, constraints, and timeline..."
-                    className={`w-full resize-none rounded-lg border bg-paper px-4 py-3 text-[15px] leading-relaxed text-[#242923] placeholder:text-[#565B52]/50 transition-colors focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 disabled:bg-[#F1EAE0] disabled:text-[#565B52] lg:h-[240px] ${
+                    className={`w-full resize-none rounded-lg border bg-paper px-4 py-3 text-[15px] leading-relaxed text-charcoal placeholder:text-charcoal-muted/50 transition-colors focus:bg-card focus:outline-none focus:ring-2 disabled:bg-ivory-deep disabled:text-charcoal-muted lg:h-[240px] ${
                       requestOverLimit
-                        ? 'border-[#B86A77] focus:border-[#B86A77] focus:ring-[#B86A77]/20'
-                        : 'border-[#E8DED2] focus:border-[#123B30] focus:ring-[#123B30]/15'
+                        ? 'border-rose-muted focus:border-rose-muted focus:ring-rose-muted/20'
+                        : 'border-beige focus:border-forest focus:ring-forest/15'
                     }`}
                   />
 
                   {requestOverLimit && (
-                    <p className="text-xs font-medium text-[#7A323F]">
+                    <p className="text-xs font-medium text-blush-deep">
                       Request exceeds the {MAX_TEXT_LENGTH.toLocaleString()}-character limit. Trim your text before analyzing.
                     </p>
                   )}
@@ -858,10 +1119,10 @@ export default function App() {
                   {isAnalyzing && (
                     <div
                       aria-busy="true"
-                      className="flex items-center gap-2 text-xs font-medium text-[#123B30]"
+                      className="flex items-center gap-2 text-xs font-medium text-forest"
                     >
-                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E8DED2]">
-                        <span className="block h-full w-1/2 rounded-full bg-[#123B30] animate-pulse" />
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-beige">
+                        <span className="block h-full w-1/2 rounded-full bg-forest animate-pulse" />
                       </span>
                       <span className="whitespace-nowrap">
                         Building your brief...
@@ -926,7 +1187,7 @@ export default function App() {
                             type="button"
                             onClick={handleUseCurrentBriefInRefine}
                             disabled={isRefining}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#123B30] underline decoration-[#6B8E76] underline-offset-4 hover:text-[#3D6A4F] disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-forest underline decoration-sage underline-offset-4 hover:text-sage-ink disabled:opacity-45 whitespace-nowrap cursor-pointer"
                           >
                             Use current brief
                           </button>
@@ -935,7 +1196,7 @@ export default function App() {
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
                           disabled={isRefining}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#565B52] hover:text-[#123B30] disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-charcoal-muted hover:text-forest disabled:opacity-45 whitespace-nowrap cursor-pointer"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                           Upload .json
@@ -975,8 +1236,8 @@ export default function App() {
                       <span
                         className={`font-mono text-xs tabular-nums ${
                           notesOverLimit
-                            ? 'font-semibold text-[#7A323F] underline'
-                            : 'text-[#565B52]'
+                            ? 'font-semibold text-blush-deep underline'
+                            : 'text-charcoal-muted'
                         }`}
                       >
                         {notesCharCount.toLocaleString()} /{' '}
@@ -991,15 +1252,15 @@ export default function App() {
                       disabled={isRefining}
                       onChange={(e) => setMeetingNotes(e.target.value)}
                       placeholder="Paste follow-up meeting notes, decisions, added features, or scope changes..."
-                      className={`w-full resize-none rounded-lg border bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-[#242923] placeholder:text-[#565B52]/50 transition-colors focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 disabled:bg-[#F1EAE0] disabled:text-[#565B52] lg:h-[140px] ${
+                      className={`w-full resize-none rounded-lg border bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-charcoal placeholder:text-charcoal-muted/50 transition-colors focus:bg-card focus:outline-none focus:ring-2 disabled:bg-ivory-deep disabled:text-charcoal-muted lg:h-[140px] ${
                         notesOverLimit
-                          ? 'border-[#B86A77] focus:border-[#B86A77] focus:ring-[#B86A77]/20'
-                          : 'border-[#E8DED2] focus:border-[#123B30] focus:ring-[#123B30]/15'
+                          ? 'border-rose-muted focus:border-rose-muted focus:ring-rose-muted/20'
+                          : 'border-beige focus:border-forest focus:ring-forest/15'
                       }`}
                     />
 
                     {notesOverLimit && (
-                      <p className="text-xs font-medium text-[#7A323F]">
+                      <p className="text-xs font-medium text-blush-deep">
                         Meeting notes exceed the {MAX_TEXT_LENGTH.toLocaleString()}-character limit. Shorten your text to continue.
                       </p>
                     )}
@@ -1008,10 +1269,10 @@ export default function App() {
                   {isRefining && (
                     <div
                       aria-busy="true"
-                      className="flex items-center gap-2 text-xs font-medium text-[#123B30]"
+                      className="flex items-center gap-2 text-xs font-medium text-forest"
                     >
-                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E8DED2]">
-                        <span className="block h-full w-1/2 rounded-full bg-[#123B30] animate-pulse" />
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-beige">
+                        <span className="block h-full w-1/2 rounded-full bg-forest animate-pulse" />
                       </span>
                       <span className="whitespace-nowrap">
                         Comparing changes...
@@ -1074,6 +1335,22 @@ export default function App() {
           </div>
         )}
 
+        {mode === 'existing' &&
+          (page === 'brief' || page === 'changes') &&
+          hasActiveResults &&
+          (refineWarnings.length > 0 || conflictingChangesCount > 0) && (
+            <div role="status" className="space-y-1 rounded-card border border-rose-muted bg-rose-soft px-5 py-4 text-sm text-rose-ink">
+              {conflictingChangesCount > 0 && (
+                <p className="font-semibold">
+                  Unresolved conflicts: {conflictingChangesCount}. Confirm with the client before building.
+                </p>
+              )}
+              {refineWarnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </div>
+          )}
+
         {/* PAGE: CHANGES */}
         {page === 'changes' &&
           (refinementChanges !== null && refinedAnalysis !== null ? (
@@ -1088,9 +1365,9 @@ export default function App() {
                   className="card stat-strip"
                 >
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#123B30]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-forest">
                       <PlusCircle
-                        className="h-3.5 w-3.5 text-[#3D6A4F]"
+                        className="h-3.5 w-3.5 text-sage-ink"
                         aria-hidden="true"
                       />
                       New
@@ -1100,9 +1377,9 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#5C4014]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-amber-ink">
                       <PencilLine
-                        className="h-3.5 w-3.5 text-[#8F6524]"
+                        className="h-3.5 w-3.5 text-amber-deep"
                         aria-hidden="true"
                       />
                       Modified
@@ -1112,7 +1389,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                       Pending
                     </p>
@@ -1121,9 +1398,9 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#5B232D]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-rose-ink">
                       <AlertTriangle
-                        className="h-3.5 w-3.5 text-[#8F3F4D]"
+                        className="h-3.5 w-3.5 text-rose-deep"
                         aria-hidden="true"
                       />
                       Conflicting
@@ -1133,7 +1410,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                       Deliverables
                     </p>
                     <p className="stat-value text-forest">
@@ -1147,6 +1424,17 @@ export default function App() {
             renderMissingDataState('No refinement changes yet')
           ))}
 
+        {mode === 'existing' && refinedAnalysis && refinementChanges && (
+          <div hidden={page !== 'changes'}>
+            <InsightsSection
+              key={refineRun}
+              analysis={refinedAnalysis}
+              changes={refinementChanges}
+              notes={refinedNotes}
+            />
+          </div>
+        )}
+
         {/* PAGE: REQUIREMENTS */}
         {page === 'requirements' &&
           (activeAnalysis ? (
@@ -1155,15 +1443,19 @@ export default function App() {
               activeFilter={requirementFilter}
               onFilterChange={setRequirementFilter}
               highlightedId={highlightedRequirementId}
+              decisions={decisions[mode]}
+              onDecide={handleDecide}
               subHeader={
+                <>
+                <ClarityScore requirements={activeAnalysis.requirements} />
                 <section
                   aria-label="Requirements overview counts"
                   className="card stat-strip"
                 >
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#123B30]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-forest">
                       <CheckCircle2
-                        className="h-3.5 w-3.5 text-[#3D6A4F]"
+                        className="h-3.5 w-3.5 text-sage-ink"
                         aria-hidden="true"
                       />
                       Confirmed
@@ -1173,9 +1465,9 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#5C4014]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-amber-ink">
                       <HelpCircle
-                        className="h-3.5 w-3.5 text-[#8F6524]"
+                        className="h-3.5 w-3.5 text-amber-deep"
                         aria-hidden="true"
                       />
                       Unclear
@@ -1185,9 +1477,9 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#5B232D]">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-rose-ink">
                       <CircleSlash
-                        className="h-3.5 w-3.5 text-[#8F3F4D]"
+                        className="h-3.5 w-3.5 text-rose-deep"
                         aria-hidden="true"
                       />
                       Missing
@@ -1197,7 +1489,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                       Questions
                     </p>
                     <p className="stat-value text-forest">
@@ -1205,7 +1497,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="stat">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#565B52]">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-charcoal-muted">
                       Deliverables
                     </p>
                     <p className="stat-value text-forest">
@@ -1213,11 +1505,33 @@ export default function App() {
                     </p>
                   </div>
                 </section>
+                </>
               }
             />
           ) : (
             renderMissingDataState('No requirements loaded yet')
           ))}
+
+        {/* PAGE: BOARD */}
+        {page === 'board' &&
+          (activeAnalysis ? (
+            <DecisionBoard
+              requirements={activeAnalysis.requirements}
+              decisions={decisions[mode]}
+              onDecide={handleDecide}
+            />
+          ) : (
+            renderMissingDataState('No decisions to make yet')
+          ))}
+
+        {/* PAGE: SAVED PROJECTS */}
+        {page === 'projects' && (
+          <ProjectsSection
+            projects={projects}
+            onOpen={handleOpenProject}
+            onDelete={handleDeleteProject}
+          />
+        )}
 
         {/* PAGE: QUESTIONS */}
         {page === 'questions' &&
@@ -1245,6 +1559,8 @@ export default function App() {
         {/* PAGE: BRIEF */}
         {page === 'brief' &&
           (activeAnalysis ? (
+            <>
+            <ClarityScore requirements={activeAnalysis.requirements} />
             <EditableBriefSection
               brief={activeAnalysis.brief}
               heading={
@@ -1252,7 +1568,7 @@ export default function App() {
               }
               description={
                 mode === 'existing'
-                  ? 'Review changes, apply new or modified items, and edit or export your updated brief.'
+                  ? 'Review changes, apply modified items, and edit or export your updated brief.'
                   : 'Edit the title, summary, and deliverables directly. Download as JSON to refine later with new meeting notes.'
               }
               isModified={activeBriefIsModified}
@@ -1266,6 +1582,7 @@ export default function App() {
               }
               copied={copiedBrief}
             />
+            </>
           ) : (
             renderMissingDataState('No brief available yet')
           ))}
@@ -1313,7 +1630,7 @@ export default function App() {
           isHomePage ? '' : 'mt-10'
         }`}
       >
-        <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-6 py-10 text-sm text-ivory/80 sm:flex-row sm:items-center sm:justify-between lg:px-8">
+        <div className="shell flex flex-col gap-3 py-10 text-sm text-ivory/80 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-3 font-display text-3xl font-semibold text-ivory">
             BriefReady
             <span className="spark text-blush" aria-hidden="true" />

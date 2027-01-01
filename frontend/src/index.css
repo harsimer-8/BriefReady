@@ -27,6 +27,23 @@
   --color-rose-soft: #faecef;
   --color-paper: #fdfbf8;
 
+  /* Status text, borders and hairlines */
+  --color-ivory-deep: #f1eae0;
+  --color-rose-ink: #5b232d;
+  --color-amber-ink: #5c4014;
+  --color-sage-ink: #3d6a4f;
+  --color-amber-deep: #8f6524;
+  --color-rose-deep: #8f3f4d;
+  --color-rose-line: #f0dde1;
+  --color-rose-border: #e5c5cc;
+  --color-amber-line: #d8be8f;
+  --color-amber-hairline: #eae0cb;
+  --color-sage-hairline: #e4ece6;
+  --color-sage-line: #d1dfd4;
+  --color-taupe: #b8aa98;
+  --color-taupe-soft: #f3ede4;
+  --color-blush-hover: #e795a2;
+
   --radius-card: 0.75rem;
   --shadow-card: 0 1px 2px rgba(36, 41, 35, 0.04);
   --shadow-lift: 0 14px 32px -18px rgba(18, 59, 48, 0.28);
@@ -74,6 +91,14 @@
   }
 }
 
+/* Shared page width for header, content and footer */
+.shell {
+  width: 100%;
+  max-width: 100rem;
+  margin-inline: auto;
+  padding-inline: clamp(1.5rem, 3.5vw, 3.5rem);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -110,7 +135,7 @@
   .btn-sm { @apply gap-1.5 px-4 py-2 text-xs; }
   .btn-primary { @apply bg-forest text-card hover:bg-forest-hover; }
   .btn-secondary { @apply border-beige-line bg-transparent text-forest hover:border-forest hover:bg-card; }
-  .btn-accent { @apply bg-blush text-forest hover:bg-[#e795a2]; }
+  .btn-accent { @apply bg-blush text-forest hover:bg-blush-hover; }
 
   .card { @apply rounded-card border border-beige bg-card shadow-card; }
   .card-hover { @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lift; }
@@ -162,3 +187,9 @@
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .page-enter { animation: rise 0.35s ease-out backwards; }
 .bar-fill { transform-origin: left; animation: fill 0.8s ease-out backwards; }
+
+@keyframes confirm { 0% { transform: scale(0.94); } 60% { transform: scale(1.03); } 100% { transform: none; } }
+.confirm { animation: confirm 0.3s ease-out; }
+
+@keyframes ring { from { stroke-dashoffset: var(--ring-length); } }
+.ring-fill { animation: ring 0.9s ease-out backwards; }
