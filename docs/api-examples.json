@@ -1,0 +1,219 @@
+{
+  "POST /api/brief/analyze": {
+    "requirements": [
+      {
+        "id": "r1",
+        "name": "Online ordering",
+        "status": "confirmed",
+        "evidence": "online ordering",
+        "note": null
+      },
+      {
+        "id": "r2",
+        "name": "Payment",
+        "status": "missing",
+        "evidence": null,
+        "note": null
+      }
+    ],
+    "ambiguities": [
+      "ASAP has no date."
+    ],
+    "missing_information": [
+      "Payment"
+    ],
+    "suggestions": [],
+    "questions": [
+      {
+        "id": "q1",
+        "text": "How will customers pay?",
+        "reason": "Checkout",
+        "requirement_id": "r2",
+        "factors": {
+          "functional": 5,
+          "cost": 4,
+          "dependency": 5,
+          "rework": 4
+        },
+        "priority_score": 4.55
+      }
+    ],
+    "brief": {
+      "title": "Bakery",
+      "summary": "Website with ordering.",
+      "deliverables": [
+        "Website",
+        "Online ordering"
+      ]
+    }
+  },
+  "POST /api/brief/refine": {
+    "changes": [
+      {
+        "id": "c1",
+        "type": "modified",
+        "requirement_id": "r2",
+        "before": "Payment (missing)",
+        "after": "Online payment",
+        "evidence": "pay online"
+      },
+      {
+        "id": "c2",
+        "type": "conflicting",
+        "requirement_id": "r1",
+        "before": "Online ordering (confirmed): \"online ordering\"",
+        "after": "No ordering on Sundays",
+        "evidence": "No online ordering on Sundays"
+      },
+      {
+        "id": "c3",
+        "type": "pending",
+        "requirement_id": "r3",
+        "before": null,
+        "after": "Loyalty points",
+        "evidence": "Maybe loyalty points"
+      },
+      {
+        "id": "c4",
+        "type": "new",
+        "requirement_id": "r4",
+        "before": null,
+        "after": "Photo gallery",
+        "evidence": "add a gallery"
+      }
+    ],
+    "updated_analysis": {
+      "requirements": [
+        {
+          "id": "r1",
+          "name": "Online ordering",
+          "status": "confirmed",
+          "evidence": "online ordering",
+          "note": "Unresolved conflict: No ordering on Sundays (client notes: \"No online ordering on Sundays\")"
+        },
+        {
+          "id": "r2",
+          "name": "Online payment",
+          "status": "confirmed",
+          "evidence": "pay online",
+          "note": null
+        },
+        {
+          "id": "r3",
+          "name": "Loyalty points",
+          "status": "unclear",
+          "evidence": "Maybe loyalty points",
+          "note": null
+        },
+        {
+          "id": "r4",
+          "name": "Photo gallery",
+          "status": "confirmed",
+          "evidence": "add a gallery",
+          "note": null
+        }
+      ],
+      "ambiguities": [
+        "Online ordering: Unresolved conflict: No ordering on Sundays (client notes: \"No online ordering on Sundays\")"
+      ],
+      "missing_information": [],
+      "suggestions": [],
+      "questions": [
+        {
+          "id": "q1",
+          "text": "Which gallery photos?",
+          "reason": "Content",
+          "requirement_id": "r4",
+          "factors": {
+            "functional": 5,
+            "cost": 4,
+            "dependency": 5,
+            "rework": 4
+          },
+          "priority_score": 4.55
+        }
+      ],
+      "brief": {
+        "title": "Bakery",
+        "summary": "Updated summary.",
+        "deliverables": [
+          "Website",
+          "Online ordering",
+          "Photo gallery"
+        ]
+      }
+    },
+    "warnings": []
+  },
+  "POST /api/brief/insights": {
+    "impacts": [
+      {
+        "id": "i1",
+        "requirement_id": "r2",
+        "affected_component": "Refund handling",
+        "explanation": "Paid orders can be cancelled.",
+        "level": "high",
+        "reasoning": "Online payment was added.",
+        "basis": "ai_inferred",
+        "evidence": null
+      }
+    ],
+    "stress_tests": [
+      {
+        "id": "s1",
+        "description": "Payment succeeds but no order is created.",
+        "requirement_ids": [
+          "r1",
+          "r2"
+        ],
+        "what_could_go_wrong": "Customer is charged with no order.",
+        "clarify_or_test": "Test a failure after payment.",
+        "severity": "high"
+      }
+    ],
+    "risks": [
+      {
+        "id": "k1",
+        "category": "confirmed_scope_change",
+        "description": "A gallery was added.",
+        "requirement_ids": [
+          "r4"
+        ],
+        "explanation": "New request.",
+        "evidence": null,
+        "consequence": "More content is needed.",
+        "severity": "low",
+        "recommended_action": "Confirm the photos."
+      },
+      {
+        "id": "k2",
+        "category": "potential_scope_expansion",
+        "description": "A gallery was added.",
+        "requirement_ids": [
+          "r2"
+        ],
+        "explanation": "New request.",
+        "evidence": null,
+        "consequence": "More content is needed.",
+        "severity": "low",
+        "recommended_action": "Confirm the photos."
+      },
+      {
+        "id": "k3",
+        "category": "inferred_risk",
+        "description": "Conflicting client statements about Online ordering.",
+        "requirement_ids": [
+          "r1"
+        ],
+        "explanation": "No ordering on Sundays",
+        "evidence": "No online ordering on Sundays",
+        "consequence": "Work may need to be redone if the wrong version is built.",
+        "severity": "high",
+        "recommended_action": "Ask the client which statement is correct."
+      }
+    ],
+    "warnings": [
+      "3 AI item(s) failed validation and were left out."
+    ]
+  }
+}
