@@ -3,7 +3,8 @@ import re
 
 from app.schemas import (Analysis, Brief, Change, Question, RefineResponse,
                          Requirement)
-from app.services.gemini import Draft, DraftChanges, DraftQuestion
+from app.services.gemini import (Draft, DraftChanges, DraftQuestion,
+                                 Edit)
 from app.services.prioritizer import priority_score
 
 
@@ -70,10 +71,46 @@ def _change_type(item, known: dict[str, Requirement]) -> str:
     if item.removes:
         return "conflicting"
     target = known.get(item.requirement_id)
+    if target and item.type in ("modified", "conflicting"):
+        if target.status == "confirmed" and item.vague:
+            return "pending"  # unsure: keep the confirmed decision
+        if item.replaces:
+            return "modified"  # the client clearly changed their mind
     if (item.type == "conflicting" and target and target.status != "confirmed"
             and not NEGATION.search(item.evidence)):
         return "modified"
     return item.type
+
+
+def _join_evidence(old: str | None, new: str) -> str:
+    """Keeps the earlier quote next to the new one."""
+    if not old or _normalise(new) in _normalise(old):
+        return old or new
+    return f"{old} | {new}"
+
+
+def _edit_summary(summary: str, edits: list[Edit]) -> str:
+    """Only touches sentences named in an edit. Everything else stays."""
+    for edit in edits:
+        new = edit.new.strip()
+        if not new or new in summary:
+            continue
+        if edit.old and edit.old in summary:
+            summary = summary.replace(edit.old, new, 1)
+        else:
+            summary = f"{summary} {new}"
+    return summary
+
+
+def _edit_deliverables(previous: list[str], appended: list[str],
+                       edits: list[Edit]) -> list[str]:
+    """Renames or adds, never removes. Without edits, keeps the items Python added."""
+    edits = [e for e in edits if e.new.strip()]
+    if not edits:
+        return appended
+    renames = {e.old: e.new.strip() for e in edits if e.old in previous}
+    added = [e.new.strip() for e in edits if e.old not in previous]
+    return list(dict.fromkeys([renames.get(d, d) for d in previous] + added))
 
 
 def build_refinement(draft: DraftChanges, previous: Analysis,
@@ -127,9 +164,12 @@ def build_refinement(draft: DraftChanges, previous: Analysis,
             _add_note(old, text)
             conflicts.append(f"{old.name}: {text}")
         elif kind == "modified" and old.id not in disputed:
-            old.name, old.evidence = item.after, item.evidence
-            old.status = "unclear" if item.vague else "confirmed"
-            old.note = None
+            if original.get(old.id, old).status == "confirmed" and not item.replaces:
+                _add_note(old, f"Added: {item.after}")  # extra detail, same decision
+            else:
+                old.name, old.note = item.after, None
+                old.status = "unclear" if item.vague else "confirmed"
+            old.evidence = _join_evidence(old.evidence, item.evidence)
         else:
             _add_note(old, f'Pending: {item.after} (client notes: "{item.evidence}")')
 
@@ -147,7 +187,11 @@ def build_refinement(draft: DraftChanges, previous: Analysis,
         updated.brief = Brief(title=previous.brief.title, summary=previous.brief.summary,
                               deliverables=deliverables)
         if not discarded:
-            updated.brief.summary = draft.summary
+            updated.brief.summary = _edit_summary(previous.brief.summary,
+                                                  draft.summary_edits)
+            if any(c.type in ("new", "modified") for c in changes):
+                updated.brief.deliverables = _edit_deliverables(
+                    previous.brief.deliverables, deliverables, draft.deliverable_edits)
             updated.ambiguities = list(draft.ambiguities)
             updated.missing_information = draft.missing_information
             updated.suggestions = draft.suggestions

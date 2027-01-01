@@ -21,6 +21,11 @@ Rules:
 - The brief must not present unclear or missing items as decided.
 - deliverables lists things to build that the client asked for, such as a website or a feature.
   Add "(details to be confirmed)" where needed. Do not list planning documents or roadmaps.
+- If the client wants people to find them, ask for the address, phone number and map.
+- If the client wants bookings or enquiries, ask what the form should collect and where
+  requests should be sent.
+- Write questions in everyday words. Ask "What website name would you like?", not about
+  domain registration details.
 - Give requirements short unique ids such as r1, r2."""
 
 
@@ -64,13 +69,32 @@ Rules:
 - requirement_id is the id of the affected requirement in the brief, or null.
 - removes is true if the notes drop or cancel something. A removal is "conflicting".
 - vague is true if what the notes ask for is still vague.
+- Report a clear fact and an open question about it as separate changes, each with its own
+  evidence. For example, a list of services is clear even if how to show their prices is not:
+  the services change has vague false, and the pricing change is "pending".
+- replaces is true only if the client clearly wants to change an earlier decision. It is false
+  when they only add a detail.
+- If the notes only repeat what the brief already says, report no change for it.
+- Name only what the client asked for. "Some pictures" is not a "gallery page".
 
-Also return the updated summary, ambiguities, missing_information, suggestions and up to 6
+Do not rewrite the summary or deliverables. Return only edits:
+- summary_edits: new is a sentence to add. If it updates an existing sentence, old is that
+  sentence copied exactly and new must keep every detail in it that has not changed.
+  Always include a summary edit for each new decision, such as how booking or payment will
+  work.
+- deliverable_edits: to update an existing deliverable, old is that deliverable copied exactly
+  and new is its updated text. Drop "(details to be confirmed)" only if settled. To add a
+  deliverable that no existing one covers, old is null. Never list the same work twice.
+  Preferences such as colours or style are not deliverables.
+
+Also return ambiguities, missing_information, suggestions and up to 6
 clarification questions for the project after these notes:
 - Keep earlier items that the notes do not settle.
 - Never present pending or conflicting items as decided. Ask the client about each conflict.
   In the summary, say a removal was requested and is awaiting confirmation, not that it is removed.
 - Put your own ideas in suggestions only. Do not invent costs, dates or durations.
+- Write questions in everyday words. If booking is wanted and not yet known, ask what the form
+  should collect and where requests should be sent.
 - Questions may use a temporary id from your changes as requirement_id.
 - Score each question's factors from 1 (low) to 5 (high)."""
 
@@ -101,11 +125,18 @@ class DraftChange(BaseModel):
     evidence: str
     removes: bool = False
     vague: bool = False
+    replaces: bool = False
+
+
+class Edit(BaseModel):
+    old: str | None = None
+    new: str
 
 
 class DraftChanges(BaseModel):
     changes: list[DraftChange]
-    summary: str
+    summary_edits: list[Edit] = []
+    deliverable_edits: list[Edit] = []
     ambiguities: list[str]
     missing_information: list[str]
     suggestions: list[str]

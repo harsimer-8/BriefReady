@@ -31,7 +31,7 @@ def change(kind, rid, after, evidence, **extra):
 
 def changes_draft(changes) -> DraftChanges:
     return DraftChanges(
-        changes=changes, summary="Updated summary.", ambiguities=[],
+        changes=changes, summary_edits=[{"new": "Updated summary."}], ambiguities=[],
         missing_information=[], suggestions=[],
         questions=[{"text": "Which gallery photos?", "reason": "Content",
                     "requirement_id": "new1", "factors": FACTORS}])

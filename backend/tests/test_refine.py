@@ -1,4 +1,5 @@
 from app.services.analyzer import build_refinement
+from app.services.gemini import Edit
 from helpers import ALL_CHANGES, NOTES, change, changes_draft, previous
 
 
@@ -62,3 +63,39 @@ def test_settling_an_unsettled_requirement_is_not_a_conflict():
     result, reqs = refine([change("conflicting", "r2", "Online payment", "pay online")])
     assert result.changes[0].type == "modified"
     assert reqs["r2"].status == "confirmed"
+
+
+def test_added_detail_keeps_name_and_both_quotes():
+    _, reqs = refine([change("modified", "r1", "Ordering payment", "pay online")])
+    assert reqs["r1"].name == "Online ordering"
+    assert reqs["r1"].evidence == "online ordering | pay online"
+
+
+def test_clear_change_replaces_confirmed_decision():
+    result, reqs = refine([change("conflicting", "r1", "Weekday ordering",
+                                  "No online ordering on Sundays", replaces=True)])
+    assert result.changes[0].type == "modified"
+    assert reqs["r1"].name == "Weekday ordering"
+    assert result.changes[0].before.startswith("Online ordering")
+
+
+def test_unsure_change_keeps_confirmed_decision():
+    result, reqs = refine([change("modified", "r1", "Phone ordering", "Maybe loyalty points",
+                                  vague=True, replaces=True)])
+    assert result.changes[0].type == "pending"
+    assert (reqs["r1"].name, reqs["r1"].status) == ("Online ordering", "confirmed")
+
+
+def test_summary_and_deliverables_keep_untouched_items():
+    draft = changes_draft([ALL_CHANGES[0]])
+    draft.deliverable_edits = [Edit(old="Website", new="Website with online payment")]
+    brief = build_refinement(draft, previous(), NOTES).updated_analysis.brief
+    assert brief.summary == "Website with ordering. Updated summary."
+    assert brief.deliverables == ["Website with online payment", "Online ordering"]
+
+
+def test_new_deliverables_are_not_listed_twice():
+    draft = changes_draft([ALL_CHANGES[3]])
+    draft.deliverable_edits = [Edit(new="Photo gallery page")]
+    brief = build_refinement(draft, previous(), NOTES).updated_analysis.brief
+    assert brief.deliverables == ["Website", "Online ordering", "Photo gallery page"]
